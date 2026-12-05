@@ -1,0 +1,80 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "KackTV verbinden",
+        "description": "Gib die Adresse des Fernsehers ein. Sie steht auf dem Fernseher unter Einstellungen › Info.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      },
+      "confirm": {
+        "title": "KackTV gefunden",
+        "description": "{name} einrichten? Im nächsten Schritt zeigt der Fernseher einen Code."
+      },
+      "pair": {
+        "title": "Mit {name} koppeln",
+        "description": "Gib den sechsstelligen Code ein, den der Fernseher jetzt zeigt.",
+        "data": {
+          "code": "Code"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Keine Verbindung zum Fernseher.",
+      "invalid_code": "Falscher oder abgelaufener Code.",
+      "pairing_busy": "Gerade koppelt ein anderes Gerät. Versuche es in zwei Minuten erneut."
+    },
+    "abort": {
+      "already_configured": "Dieser Fernseher ist bereits eingerichtet.",
+      "cannot_connect": "Keine Verbindung zum Fernseher.",
+      "reauth_successful": "Erneut gekoppelt."
+    }
+  },
+  "entity": {
+    "remote": {
+      "remote": {
+        "name": "Fernbedienung"
+      }
+    },
+    "notify": {
+      "notifications": {
+        "name": "Benachrichtigungen"
+      }
+    }
+  },
+  "services": {
+    "send_notification": {
+      "name": "Benachrichtigung senden",
+      "description": "Zeigt eine Benachrichtigung auf dem Fernseher, optional mit Bild oder Kamerabild.",
+      "fields": {
+        "device_id": {
+          "name": "Fernseher",
+          "description": "Das KackTV-Gerät."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Fett gedruckte erste Zeile."
+        },
+        "message": {
+          "name": "Nachricht",
+          "description": "Text der Benachrichtigung."
+        },
+        "image_url": {
+          "name": "Bild-URL",
+          "description": "Ein Bild, das der Fernseher lädt (http oder https)."
+        },
+        "camera_entity": {
+          "name": "Kamera",
+          "description": "Zeigt ein aktuelles Bild dieser Kamera."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Sekunden auf dem Bildschirm; 0 für den Standard (8 s)."
+        }
+      }
+    }
+  }
+}

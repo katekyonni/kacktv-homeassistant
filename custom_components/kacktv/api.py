@@ -1,0 +1,95 @@
+"""Client for the KackTV API (kacktvd on the TV)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class KackTVError(Exception):
+    """Request failed."""
+
+
+class KackTVAuthError(KackTVError):
+    """The token is missing or no longer valid."""
+
+
+class KackTVClient:
+    """Talks to one TV."""
+
+    def __init__(self, session: aiohttp.ClientSession, host: str, port: int, token: str | None = None) -> None:
+        self._session = session
+        self.base = f"http://{host}:{port}/api"
+        self.token = token
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+
+    async def _request(self, method: str, path: str, body: dict | None = None) -> Any:
+        try:
+            async with self._session.request(
+                method, self.base + path, json=body, headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as response:
+                if response.status == 401:
+                    raise KackTVAuthError(await response.text())
+                if response.status >= 400:
+                    raise KackTVError(f"{response.status}: {await response.text()}")
+                if response.content_type == "application/json":
+                    return await response.json()
+                return await response.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise KackTVError(str(err)) from err
+
+    async def info(self) -> dict:
+        return await self._request("GET", "/info")
+
+    async def pair_start(self, client: str) -> dict:
+        return await self._request("POST", "/pair/start", {"client": client})
+
+    async def pair_finish(self, code: str) -> dict:
+        return await self._request("POST", "/pair/finish", {"code": code})
+
+    async def state(self) -> dict:
+        return await self._request("GET", "/state")
+
+    async def command(self, command: str, **args: Any) -> None:
+        await self._request("POST", "/command", {"command": command, **args})
+
+    async def notify(self, **args: Any) -> None:
+        await self._request("POST", "/notify", args)
+
+    async def art(self) -> bytes:
+        return await self._request("GET", "/art")
+
+    async def listen(self, on_state: Callable[[dict], None], on_connection: Callable[[bool], None]) -> None:
+        """Follows /api/events until cancelled, reconnecting with backoff."""
+        delay = 2
+        while True:
+            try:
+                async with self._session.ws_connect(
+                    self.base + "/events", headers=self._headers(), heartbeat=30,
+                ) as ws:
+                    delay = 2
+                    on_connection(True)
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            on_state(json.loads(msg.data))
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                            break
+            except aiohttp.WSServerHandshakeError as err:
+                if err.status == 401:
+                    on_connection(False)
+                    raise KackTVAuthError("token rejected") from err
+                _LOGGER.debug("KackTV events: %s", err)
+            except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError) as err:
+                _LOGGER.debug("KackTV events: %s", err)
+            on_connection(False)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60)

@@ -1,0 +1,80 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Connect KackTV",
+        "description": "Enter the address of the TV. It is shown in Settings › About on the TV.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      },
+      "confirm": {
+        "title": "KackTV found",
+        "description": "Set up {name}? The TV will show a code in the next step."
+      },
+      "pair": {
+        "title": "Pair with {name}",
+        "description": "Enter the six-digit code that the TV shows now.",
+        "data": {
+          "code": "Code"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the TV.",
+      "invalid_code": "Wrong or expired code.",
+      "pairing_busy": "Another device is pairing right now. Try again in two minutes."
+    },
+    "abort": {
+      "already_configured": "This TV is already set up.",
+      "cannot_connect": "Cannot connect to the TV.",
+      "reauth_successful": "Paired again."
+    }
+  },
+  "entity": {
+    "remote": {
+      "remote": {
+        "name": "Remote"
+      }
+    },
+    "notify": {
+      "notifications": {
+        "name": "Notifications"
+      }
+    }
+  },
+  "services": {
+    "send_notification": {
+      "name": "Send notification",
+      "description": "Shows a notification on the TV, optionally with an image or a camera snapshot.",
+      "fields": {
+        "device_id": {
+          "name": "TV",
+          "description": "The KackTV device."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Bold first line."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Text of the notification."
+        },
+        "image_url": {
+          "name": "Image URL",
+          "description": "An image the TV loads (http or https)."
+        },
+        "camera_entity": {
+          "name": "Camera",
+          "description": "Shows a current snapshot of this camera."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on screen; 0 for the default (8 s)."
+        }
+      }
+    }
+  }
+}

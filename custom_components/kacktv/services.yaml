@@ -1,0 +1,33 @@
+send_notification:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: kacktv
+    title:
+      example: "Front door"
+      selector:
+        text:
+    message:
+      required: true
+      example: "Someone is at the door."
+      selector:
+        text:
+          multiline: true
+    image_url:
+      example: "https://example.com/snapshot.jpg"
+      selector:
+        text:
+          type: url
+    camera_entity:
+      selector:
+        entity:
+          domain: camera
+    duration:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 600
+          unit_of_measurement: s
