@@ -109,6 +109,8 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
         if url.startswith(("http://", "https://")):
             return url
         if url == "/api/art":  # a local file on the TV; fetched with the token below
+            # Not fetched by URL (see async_get_media_image); a new value per
+            # track makes Home Assistant reload the picture.
             return f"kacktv-art:{self._media.get('title', '')}"
         return None
 
@@ -119,7 +121,7 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         if self._media.get("art_url") == "/api/art":
             try:
-                return await self.data.client.art(), "image/jpeg"
+                return await self.data.client.art()
             except KackTVError:
                 return None, None
         return await super().async_get_media_image()

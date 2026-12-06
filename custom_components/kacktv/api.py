@@ -65,8 +65,16 @@ class KackTVClient:
     async def notify(self, **args: Any) -> None:
         await self._request("POST", "/notify", args)
 
-    async def art(self) -> bytes:
-        return await self._request("GET", "/art")
+    async def art(self) -> tuple[bytes, str]:
+        """Cover of what is playing when it is a local file on the TV."""
+        try:
+            async with self._session.get(self.base + "/art", headers=self._headers(),
+                                         timeout=aiohttp.ClientTimeout(total=10)) as response:
+                if response.status >= 400:
+                    raise KackTVError(f"{response.status}")
+                return await response.read(), response.content_type
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise KackTVError(str(err)) from err
 
     async def listen(self, on_state: Callable[[dict], None], on_connection: Callable[[bool], None]) -> None:
         """Follows /api/events until cancelled, reconnecting with backoff."""
