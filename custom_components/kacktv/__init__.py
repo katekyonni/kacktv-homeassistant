@@ -5,6 +5,7 @@ import asyncio
 import base64
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import voluptuous as vol
 
@@ -41,6 +42,7 @@ class KackTVData:
     available: bool = False
     listeners: list[Callable[[], None]] = field(default_factory=list)
     task: asyncio.Task | None = None
+    notify: Any = None  # the notify entity, set when it is added
 
     @callback
     def update(self, state: dict) -> None:
@@ -101,15 +103,15 @@ def _register_services(hass: HomeAssistant) -> None:
                       if device and e.entry_id == device.config_entry_id), None)
         if entry is None:
             raise ServiceValidationError("Not a KackTV device that is set up")
-        args = {"title": call.data["title"], "message": call.data["message"], "duration": call.data["duration"]}
+        extra: dict[str, Any] = {"duration": call.data["duration"]}
         if camera := call.data.get("camera_entity"):
             image = await async_get_image(hass, camera)
-            args["image"] = base64.b64encode(image.content).decode()
+            extra["image"] = base64.b64encode(image.content).decode()
         elif url := call.data.get("image_url"):
-            args["image_url"] = url
-        try:
-            await entry.runtime_data.client.notify(**args)
-        except KackTVError as err:
-            raise ServiceValidationError(f"The TV did not accept the notification: {err}") from err
+            extra["image_url"] = url
+        notify = entry.runtime_data.notify
+        if notify is None:
+            raise ServiceValidationError("The notification entity of this TV is not available")
+        await notify.async_send_rich(call.data["message"], call.data["title"], **extra)
 
     hass.services.async_register(DOMAIN, "send_notification", send_notification, SEND_NOTIFICATION_SCHEMA)
