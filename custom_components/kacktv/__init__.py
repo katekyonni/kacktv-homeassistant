@@ -98,7 +98,7 @@ def _register_services(hass: HomeAssistant) -> None:
     async def send_notification(call: ServiceCall) -> None:
         device = dr.async_get(hass).async_get(call.data["device_id"])
         entry = next((e for e in hass.config_entries.async_loaded_entries(DOMAIN)
-                      if device and e.entry_id in device.config_entries), None)
+                      if device and e.entry_id == device.config_entry_id), None)
         if entry is None:
             raise ServiceValidationError("Not a KackTV device that is set up")
         args = {"title": call.data["title"], "message": call.data["message"], "duration": call.data["duration"]}
