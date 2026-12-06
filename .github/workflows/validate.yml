@@ -1,0 +1,26 @@
+---
+# Checks the integration with Home Assistant's hassfest and the HACS
+# validation on every push and once a week (both change over time).
+name: Validate
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "40 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # Private use: no brand images, README or repository topics.
+          ignore: brands description information topics
