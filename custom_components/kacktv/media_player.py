@@ -62,7 +62,9 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
 
     @property
     def source_list(self) -> list[str]:
-        return [a["name"] for a in self._state.get("apps", []) if a.get("installed")]
+        # Apps hidden on the TV's home screen are not offered either.
+        return [a["name"] for a in self._state.get("apps", [])
+                if a.get("installed") and not a.get("hidden")]
 
     @property
     def source(self) -> str | None:
