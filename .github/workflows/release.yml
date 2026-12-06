@@ -1,0 +1,51 @@
+---
+# A GitHub release for every version tag, so HACS shows the version (not a
+# commit) and its "release notes" link leads to what changed. The notes
+# list the commits since the previous tag.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to create or update the release for"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)
+          range="${previous:+${previous}..}${TAG}"
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --format='- %s' "$range"
+            echo
+            if [ -n "$previous" ]; then
+              echo "**All changes:** https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${TAG}"
+            else
+              echo "First release."
+            fi
+          } > notes.md
+          cat notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
+          fi
