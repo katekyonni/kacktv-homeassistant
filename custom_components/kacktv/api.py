@@ -25,6 +25,8 @@ class KackTVClient:
 
     def __init__(self, session: aiohttp.ClientSession, host: str, port: int, token: str | None = None) -> None:
         self._session = session
+        if ":" in host and not host.startswith("["):  # IPv6 address
+            host = f"[{host}]"
         self.base = f"http://{host}:{port}/api"
         self.token = token
 

@@ -50,7 +50,17 @@ class KackTVConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
-        self._host, self._port = discovery_info.host, discovery_info.port or DEFAULT_PORT
+        """Also how a known TV gets its new address: the unique id matches and
+        the stored host is updated (and the entry reloaded) below."""
+        # Prefer IPv4: a global IPv6 prefix can change more often.
+        ipv4 = [ip for ip in discovery_info.ip_addresses if ip.version == 4 and not ip.is_link_local]
+        if ipv4:
+            self._host = str(ipv4[0])
+        elif discovery_info.ip_address and discovery_info.ip_address.is_link_local:
+            return self.async_abort(reason="cannot_connect")
+        else:
+            self._host = discovery_info.host
+        self._port = discovery_info.port or DEFAULT_PORT
         try:
             await self._identify()
         except KackTVError:
