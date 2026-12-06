@@ -19,6 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import KackTVAuthError, KackTVClient, KackTVError
 from .const import CONF_TOKEN, DOMAIN
+from .voice_key import async_track_voice_key
 
 PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.REMOTE]
 
@@ -82,6 +83,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry) -> bo
             entry.async_start_reauth(hass)
 
     data.task = entry.async_create_background_task(hass, listen(), f"{DOMAIN} events")
+    # The TV's voice assistant (ESPHome): enter its encryption key for the user.
+    entry.async_on_unload(async_track_voice_key(hass, client, entry.title))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _register_services(hass)
     return True

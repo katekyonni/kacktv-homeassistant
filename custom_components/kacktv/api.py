@@ -67,6 +67,10 @@ class KackTVClient:
     async def notify(self, **args: Any) -> None:
         await self._request("POST", "/notify", args)
 
+    async def voice(self) -> dict:
+        """The voice assistant's ESPHome MAC and encryption key."""
+        return await self._request("GET", "/voice")
+
     async def art(self) -> tuple[bytes, str]:
         """Cover of what is playing when it is a local file on the TV."""
         try:
