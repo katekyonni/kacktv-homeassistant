@@ -18,6 +18,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import KackTVAuthError, KackTVClient, KackTVError
+from .assist import async_setup_assist
 from .const import CONF_TOKEN, DOMAIN
 from .voice_key import async_track_voice_key
 
@@ -87,6 +88,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry) -> bo
     entry.async_on_unload(async_track_voice_key(hass, client, entry.title))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _register_services(hass)
+    # Voice control (Assist): search YouTube, open apps, play music.
+    await async_setup_assist(hass)
     return True
 
 

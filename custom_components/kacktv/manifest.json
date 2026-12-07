@@ -1,17 +1,22 @@
 {
   "domain": "kacktv",
   "name": "KackTV",
+  "after_dependencies": [
+    "music_assistant"
+  ],
   "codeowners": [
     "@katekyonni"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "conversation"
+  ],
   "documentation": "https://github.com/katekyonni/kacktv-homeassistant",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/katekyonni/kacktv-homeassistant/issues",
   "requirements": [],
-  "version": "0.2.1",
+  "version": "0.3.0",
   "zeroconf": [
     "_kacktv._tcp.local."
   ]
