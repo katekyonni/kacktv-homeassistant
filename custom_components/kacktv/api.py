@@ -61,8 +61,10 @@ class KackTVClient:
     async def state(self) -> dict:
         return await self._request("GET", "/state")
 
-    async def command(self, command: str, **args: Any) -> None:
-        await self._request("POST", "/command", {"command": command, **args})
+    async def command(self, command: str, **args: Any) -> dict:
+        """Runs a command on the TV; its answer ({"ok": true, …})."""
+        result = await self._request("POST", "/command", {"command": command, **args})
+        return result if isinstance(result, dict) else {}
 
     async def notify(self, **args: Any) -> None:
         await self._request("POST", "/notify", args)
