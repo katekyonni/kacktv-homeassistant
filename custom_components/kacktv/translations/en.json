@@ -103,6 +103,10 @@
         "turn_on": {
           "name": "Turn on",
           "description": "Also when the TV is in standby (it turns on). Otherwise it is only shown while the TV is on."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Auto: Home Assistant's stream of the camera. Direct: the camera's own stream (e.g. Frigate's restream), with the least delay. Frigate boxes: Frigate's live view with what it detects."
         }
       }
     },
@@ -114,6 +118,41 @@
           "name": "TV",
           "description": "The KackTV device."
         }
+      }
+    },
+    "show_frigate_clip": {
+      "name": "Show Frigate clip",
+      "description": "Plays the clip of a Frigate event full screen on the TV: the camera's last event (of the label, if given) or a given event. What plays pauses meanwhile.",
+      "fields": {
+        "device_id": {
+          "name": "TV",
+          "description": "The KackTV device."
+        },
+        "camera_entity": {
+          "name": "Camera",
+          "description": "A camera of the Frigate integration."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Only events of this object, e.g. person, car, dog or package."
+        },
+        "event_id": {
+          "name": "Event",
+          "description": "This Frigate event instead of the last one (e.g. from a Frigate trigger)."
+        },
+        "turn_on": {
+          "name": "Turn on",
+          "description": "Also when the TV is in standby (it turns on)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "source": {
+      "options": {
+        "auto": "Auto (Home Assistant)",
+        "direct": "Direct (lowest delay)",
+        "frigate_boxes": "Frigate with boxes"
       }
     }
   }

@@ -3,6 +3,7 @@
   "name": "KackTV",
   "after_dependencies": [
     "camera",
+    "frigate",
     "music_assistant"
   ],
   "codeowners": [
@@ -10,7 +11,8 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "conversation"
+    "conversation",
+    "http"
   ],
   "documentation": "https://github.com/katekyonni/kacktv-homeassistant",
   "integration_type": "device",

@@ -103,6 +103,10 @@
         "turn_on": {
           "name": "Einschalten",
           "description": "Auch wenn der Fernseher im Standby ist (er schaltet sich ein). Sonst nur, während er an ist."
+        },
+        "source": {
+          "name": "Quelle",
+          "description": "Automatisch: der Stream der Kamera über Home Assistant. Direkt: der eigene Stream der Kamera (z. B. Frigates Restream), mit der geringsten Verzögerung. Frigate-Rahmen: Frigates Live-Bild mit dem, was es erkennt."
         }
       }
     },
@@ -114,6 +118,41 @@
           "name": "Fernseher",
           "description": "Das KackTV-Gerät."
         }
+      }
+    },
+    "show_frigate_clip": {
+      "name": "Frigate-Clip zeigen",
+      "description": "Spielt den Clip eines Frigate-Ereignisses im Vollbild auf dem Fernseher ab: das letzte Ereignis der Kamera (des Objekts, falls angegeben) oder ein bestimmtes. Was läuft, pausiert so lange.",
+      "fields": {
+        "device_id": {
+          "name": "Fernseher",
+          "description": "Das KackTV-Gerät."
+        },
+        "camera_entity": {
+          "name": "Kamera",
+          "description": "Eine Kamera der Frigate-Integration."
+        },
+        "label": {
+          "name": "Objekt",
+          "description": "Nur Ereignisse mit diesem Objekt, z. B. person, car, dog oder package."
+        },
+        "event_id": {
+          "name": "Ereignis",
+          "description": "Dieses Frigate-Ereignis statt des letzten (z. B. aus einem Frigate-Auslöser)."
+        },
+        "turn_on": {
+          "name": "Einschalten",
+          "description": "Auch wenn der Fernseher im Standby ist (er schaltet sich ein)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "source": {
+      "options": {
+        "auto": "Automatisch (Home Assistant)",
+        "direct": "Direkt (geringste Verzögerung)",
+        "frigate_boxes": "Frigate mit Rahmen"
       }
     }
   }

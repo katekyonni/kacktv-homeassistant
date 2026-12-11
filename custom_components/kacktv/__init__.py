@@ -24,7 +24,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import KackTVAuthError, KackTVClient, KackTVError
 from .assist import async_setup_assist
-from .camera_stream import async_stream_url
+from .camera_stream import SOURCES, FrigateBoxesView, async_frigate_clip, async_stream_url
 from .const import CONF_TOKEN, CONF_WAKE_ON_LAN, DOMAIN
 from .voice_key import async_track_voice_key
 
@@ -36,6 +36,14 @@ SHOW_CAMERA_SCHEMA = vol.Schema({
     vol.Optional("url"): cv.string,
     vol.Optional("title"): cv.string,
     vol.Optional("duration", default=60): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
+    vol.Optional("turn_on", default=False): cv.boolean,
+    vol.Optional("source", default="auto"): vol.In(SOURCES),
+})
+SHOW_FRIGATE_CLIP_SCHEMA = vol.Schema({
+    vol.Required("device_id"): cv.string,
+    vol.Required("camera_entity"): cv.entity_id,
+    vol.Optional("label"): cv.string,
+    vol.Optional("event_id"): cv.string,
     vol.Optional("turn_on", default=False): cv.boolean,
 })
 CLOSE_CAMERA_SCHEMA = vol.Schema({vol.Required("device_id"): cv.string})
@@ -162,7 +170,7 @@ def _register_services(hass: HomeAssistant) -> None:
         if not camera and not url:
             raise ServiceValidationError("Give a camera or a stream address")
         if not url:
-            url = await async_stream_url(hass, camera)
+            url = await async_stream_url(hass, camera, call.data["source"])
         title = call.data.get("title")
         if not title and camera and (state := hass.states.get(camera)):
             title = state.name
@@ -174,6 +182,17 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(f"KackTV: {err}") from err
         return {"shown": bool(answer.get("shown")), "reason": answer.get("reason", "")}
 
+    async def show_frigate_clip(call: ServiceCall) -> ServiceResponse:
+        entry = tv_entry(call.data["device_id"])
+        url, title = await async_frigate_clip(hass, call.data["camera_entity"], call.data.get("label"),
+                                              call.data.get("event_id"))
+        try:
+            answer = await entry.runtime_data.client.command(
+                "camera", url=url, title=title, seconds=0, turn_on=call.data["turn_on"], live=False)
+        except KackTVError as err:
+            raise HomeAssistantError(f"KackTV: {err}") from err
+        return {"shown": bool(answer.get("shown")), "reason": answer.get("reason", ""), "title": title}
+
     async def close_camera(call: ServiceCall) -> None:
         entry = tv_entry(call.data["device_id"])
         try:
@@ -183,7 +202,11 @@ def _register_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, "show_camera", show_camera, SHOW_CAMERA_SCHEMA,
                                  supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "show_frigate_clip", show_frigate_clip, SHOW_FRIGATE_CLIP_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "close_camera", close_camera, CLOSE_CAMERA_SCHEMA)
+    # Frigate's live view with boxes, for the TV (source "frigate_boxes").
+    hass.http.register_view(FrigateBoxesView(hass))
 
     async def send_notification(call: ServiceCall) -> None:
         entry = tv_entry(call.data["device_id"])

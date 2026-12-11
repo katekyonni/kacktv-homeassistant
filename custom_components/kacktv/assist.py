@@ -11,7 +11,9 @@ through sentence triggers in English and German, e.g. "search YouTube for
 cat videos", "open Spotify on the TV", "spiele Queen auf dem Fernseher",
 "play Dune on Plex", "starte Tetris in RetroDECK". Two more show a camera
 full screen on the TV and close it again: "show the front door camera",
-"zeig die Kamera Haustür", "close the camera".
+"zeig die Kamera Haustür", "close the camera". And one plays a Frigate
+camera's last event: "show the last person at the front door", "wer war an
+der Haustür".
 
 The TV is the one whose voice assistant heard the command, the one named in
 the request, or the only one set up.
@@ -35,7 +37,7 @@ from homeassistant.helpers.script import ScriptRunResult
 from homeassistant.helpers.trigger import async_initialize_triggers, async_validate_trigger_config
 
 from .api import KackTVError
-from .camera_stream import CameraStreamError, async_stream_url
+from .camera_stream import CameraStreamError, async_frigate_clip, async_stream_url
 from .const import DOMAIN
 
 try:  # Home Assistant 2026.x validates intent slots with probatio
@@ -53,6 +55,7 @@ INTENT_REQUEST = "KackTVRequest"
 INTENT_PLAY = "KackTVPlayIn"
 INTENT_CAMERA = "KackTVShowCamera"
 INTENT_CAMERA_CLOSE = "KackTVCloseCamera"
+INTENT_FRIGATE_CLIP = "KackTVFrigateClip"
 CAMERA_SECONDS = 120  # a camera asked for by voice
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
@@ -87,6 +90,12 @@ SENTENCES = {
         f"show [me] [the] (camera|cam) {{camera}} [on [the] {TV}]",
         f"(zeig|zeige) [mir] [die] {{camera}} (kamera|cam) [(auf dem|am) {FERNSEHER}]",
         f"(zeig|zeige) [mir] [die] (kamera|cam) {{camera}} [(auf dem|am) {FERNSEHER}]",
+    ],
+    INTENT_FRIGATE_CLIP: [
+        "show [me] [the] last {label} (at|on|from|in) [the] {camera} [camera|cam]",
+        "who was at [the] {camera}",
+        "(zeig|zeige) [mir] [die|den|das] (letzte|letzten|letztes) {label} (an|bei|vor|von|in) [der|dem|den] {camera} [kamera]",
+        "wer war (an|bei|vor) [der|dem] {camera}",
     ],
     INTENT_CAMERA_CLOSE: [
         "(close|hide) [the] (camera|cam)",
@@ -186,6 +195,9 @@ TEXTS = {
         "no_camera": "There is no camera called {camera}.",
         "camera_failed": "{camera} cannot be shown: {error}",
         "camera_closed": "Closed.",
+        "clip": "Showing {title}.",
+        "no_clip": "{camera} has recorded no {label}.",
+        "not_frigate": "{camera} is not a Frigate camera.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -220,6 +232,9 @@ TEXTS = {
         "no_camera": "Es gibt keine Kamera namens {camera}.",
         "camera_failed": "{camera} lässt sich nicht zeigen: {error}",
         "camera_closed": "Geschlossen.",
+        "clip": "Ich zeige {title}.",
+        "no_clip": "{camera} hat kein {label} aufgenommen.",
+        "not_frigate": "{camera} ist keine Frigate-Kamera.",
     },
 }
 
@@ -394,6 +409,38 @@ async def _camera(hass: HomeAssistant, entry: ConfigEntry, spoken: str, language
     return _text(language, "camera", camera=state.name)
 
 
+# Spoken objects -> Frigate's labels (None: any event).
+FRIGATE_LABELS = {
+    "person": "person", "persons": "person", "people": "person", "personen": "person", "mensch": "person",
+    "menschen": "person", "besucher": "person", "car": "car", "cars": "car", "auto": "car", "autos": "car",
+    "fahrzeug": "car", "dog": "dog", "hund": "dog", "cat": "cat", "katze": "cat", "package": "package",
+    "parcel": "package", "paket": "package", "bicycle": "bicycle", "bike": "bicycle", "fahrrad": "bicycle",
+    "motorcycle": "motorcycle", "motorrad": "motorcycle", "bird": "bird", "vogel": "bird",
+    "event": None, "recording": None, "motion": None, "ereignis": None, "aufnahme": None, "bewegung": None,
+}
+
+
+async def _frigate_clip(hass: HomeAssistant, entry: ConfigEntry, spoken_camera: str, spoken_label: str | None,
+                        language: str | None) -> str:
+    """Plays the camera's last event (of the object said) on the TV."""
+    state = _find_camera(hass, spoken_camera)
+    word = " ".join(re.sub(r"[^a-z0-9äöüß ]+", " ", (spoken_label or "person").casefold()).split())
+    label = FRIGATE_LABELS.get(word, FRIGATE_LABELS.get(word.rstrip("s"), word or None))
+    try:
+        url, title = await async_frigate_clip(hass, state.entity_id, label)
+    except CameraStreamError as err:
+        if "not a Frigate camera" in str(err):
+            raise AssistError("not_frigate", camera=state.name) from err
+        if "No " in str(err):
+            raise AssistError("no_clip", camera=state.name, label=spoken_label or label or "event") from err
+        raise AssistError("camera_failed", camera=state.name, error=str(err)) from err
+    answer = await entry.runtime_data.client.command("camera", url=url, title=title, seconds=0,
+                                                     turn_on=True, live=False)
+    if not answer.get("shown"):
+        return _text(language, "camera_standby")
+    return _text(language, "clip", title=title)
+
+
 async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
@@ -411,6 +458,8 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
             return await _plex(client, intent_type, slots["query"], language)
         if intent_type == INTENT_CAMERA:
             return await _camera(hass, entry, slots["camera"], language)
+        if intent_type == INTENT_FRIGATE_CLIP:
+            return await _frigate_clip(hass, entry, slots["camera"], slots.get("label"), language)
         if intent_type == INTENT_CAMERA_CLOSE:
             await client.command("camera_close")
             return _text(language, "camera_closed")
@@ -473,6 +522,10 @@ INTENTS = [
                   "the camera's name.",
                   {vol.Required("camera"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_CAMERA_CLOSE, "Closes the camera shown on a KackTV TV.", {**TV_NAME}),
+    _KackTVIntent(INTENT_FRIGATE_CLIP, "Plays the recording of the last event of a Frigate camera on a "
+                  "KackTV TV, e.g. 'show the last person at the front door' or 'who was at the door'. "
+                  "'label' is the object (person, car, dog, cat, package, bicycle), empty for any event.",
+                  {vol.Required("camera"): cv.string, vol.Optional("label"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
                   {vol.Required("query"): cv.string, vol.Optional("media_type"): vol.In(MEDIA_TYPES),

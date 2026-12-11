@@ -62,6 +62,41 @@ show_camera:
       default: false
       selector:
         boolean:
+    source:
+      default: auto
+      selector:
+        select:
+          translation_key: source
+          options:
+            - auto
+            - direct
+            - frigate_boxes
+
+show_frigate_clip:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: kacktv
+    camera_entity:
+      required: true
+      selector:
+        entity:
+          integration: frigate
+          domain: camera
+    label:
+      example: "person"
+      selector:
+        text:
+    event_id:
+      example: "1718200000.123456-abc123"
+      selector:
+        text:
+    turn_on:
+      default: false
+      selector:
+        boolean:
 
 close_camera:
   fields:
