@@ -12,17 +12,33 @@ import voluptuous as vol
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
-from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import KackTVAuthError, KackTVClient, KackTVError
 from .assist import async_setup_assist
+from .camera_stream import async_stream_url
 from .const import CONF_TOKEN, CONF_WAKE_ON_LAN, DOMAIN
 from .voice_key import async_track_voice_key
 
 PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.REMOTE]
+
+SHOW_CAMERA_SCHEMA = vol.Schema({
+    vol.Required("device_id"): cv.string,
+    vol.Optional("camera_entity"): cv.entity_id,
+    vol.Optional("url"): cv.string,
+    vol.Optional("title"): cv.string,
+    vol.Optional("duration", default=60): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
+    vol.Optional("turn_on", default=False): cv.boolean,
+})
+CLOSE_CAMERA_SCHEMA = vol.Schema({vol.Required("device_id"): cv.string})
 
 SEND_NOTIFICATION_SCHEMA = vol.Schema({
     vol.Required("device_id"): cv.string,
@@ -131,12 +147,46 @@ def _register_services(hass: HomeAssistant) -> None:
     if hass.services.has_service(DOMAIN, "send_notification"):
         return
 
-    async def send_notification(call: ServiceCall) -> None:
-        device = dr.async_get(hass).async_get(call.data["device_id"])
+    def tv_entry(device_id: str) -> KackTVConfigEntry:
+        device = dr.async_get(hass).async_get(device_id)
         entry = next((e for e in hass.config_entries.async_loaded_entries(DOMAIN)
-                      if device and e.entry_id == device.config_entry_id), None)
+                      if device and e.entry_id in device.config_entries), None)
         if entry is None:
             raise ServiceValidationError("Not a KackTV device that is set up")
+        return entry
+
+    async def show_camera(call: ServiceCall) -> ServiceResponse:
+        entry = tv_entry(call.data["device_id"])
+        camera = call.data.get("camera_entity")
+        url = call.data.get("url")
+        if not camera and not url:
+            raise ServiceValidationError("Give a camera or a stream address")
+        if not url:
+            url = await async_stream_url(hass, camera)
+        title = call.data.get("title")
+        if not title and camera and (state := hass.states.get(camera)):
+            title = state.name
+        try:
+            answer = await entry.runtime_data.client.command(
+                "camera", url=url, title=title or "", seconds=call.data["duration"],
+                turn_on=call.data["turn_on"])
+        except KackTVError as err:
+            raise HomeAssistantError(f"KackTV: {err}") from err
+        return {"shown": bool(answer.get("shown")), "reason": answer.get("reason", "")}
+
+    async def close_camera(call: ServiceCall) -> None:
+        entry = tv_entry(call.data["device_id"])
+        try:
+            await entry.runtime_data.client.command("camera_close")
+        except KackTVError as err:
+            raise HomeAssistantError(f"KackTV: {err}") from err
+
+    hass.services.async_register(DOMAIN, "show_camera", show_camera, SHOW_CAMERA_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "close_camera", close_camera, CLOSE_CAMERA_SCHEMA)
+
+    async def send_notification(call: ServiceCall) -> None:
+        entry = tv_entry(call.data["device_id"])
         extra: dict[str, Any] = {"duration": call.data["duration"]}
         if camera := call.data.get("camera_entity"):
             image = await async_get_image(hass, camera)

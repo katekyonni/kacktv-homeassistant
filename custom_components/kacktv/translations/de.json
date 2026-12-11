@@ -75,6 +75,46 @@
           "description": "Sekunden auf dem Bildschirm; 0 für den Standard (8 s)."
         }
       }
+    },
+    "show_camera": {
+      "name": "Kamera zeigen",
+      "description": "Zeigt eine Kamera im Vollbild auf dem Fernseher und pausiert, was läuft; es geht weiter, sobald die Kamera schließt (nach der Dauer oder mit OK oder Zurück auf der Fernbedienung).",
+      "fields": {
+        "device_id": {
+          "name": "Fernseher",
+          "description": "Das KackTV-Gerät."
+        },
+        "camera_entity": {
+          "name": "Kamera",
+          "description": "Die Kamera, die gezeigt wird (ihr Live-Stream über Home Assistant)."
+        },
+        "url": {
+          "name": "Stream-Adresse",
+          "description": "Statt einer Kamera: eine Adresse, die der Fernseher selbst abspielt (RTSP, HLS oder MJPEG), z. B. der eigene RTSP-Stream der Kamera für die geringste Verzögerung."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Kurz oben eingeblendet; standardmäßig der Name der Kamera."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Sekunden auf dem Bildschirm; 0 bis zum Schließen mit der Fernbedienung."
+        },
+        "turn_on": {
+          "name": "Einschalten",
+          "description": "Auch wenn der Fernseher im Standby ist (er schaltet sich ein). Sonst nur, während er an ist."
+        }
+      }
+    },
+    "close_camera": {
+      "name": "Kamera schließen",
+      "description": "Schließt die Kamera auf dem Fernseher; was pausiert wurde, läuft weiter.",
+      "fields": {
+        "device_id": {
+          "name": "Fernseher",
+          "description": "Das KackTV-Gerät."
+        }
+      }
     }
   }
 }

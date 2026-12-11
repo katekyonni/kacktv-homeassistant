@@ -9,7 +9,9 @@ Video, a Twitch channel (the TV's API command play_in_app). An LLM
 conversation agent gets them as tools; the built-in agent understands them
 through sentence triggers in English and German, e.g. "search YouTube for
 cat videos", "open Spotify on the TV", "spiele Queen auf dem Fernseher",
-"play Dune on Plex", "starte Tetris in RetroDECK".
+"play Dune on Plex", "starte Tetris in RetroDECK". Two more show a camera
+full screen on the TV and close it again: "show the front door camera",
+"zeig die Kamera Haustür", "close the camera".
 
 The TV is the one whose voice assistant heard the command, the one named in
 the request, or the only one set up.
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
+from difflib import SequenceMatcher
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -32,6 +35,7 @@ from homeassistant.helpers.script import ScriptRunResult
 from homeassistant.helpers.trigger import async_initialize_triggers, async_validate_trigger_config
 
 from .api import KackTVError
+from .camera_stream import CameraStreamError, async_stream_url
 from .const import DOMAIN
 
 try:  # Home Assistant 2026.x validates intent slots with probatio
@@ -47,6 +51,9 @@ INTENT_MUSIC = "KackTVPlayMusic"
 INTENT_PLEX = "KackTVOnPlex"
 INTENT_REQUEST = "KackTVRequest"
 INTENT_PLAY = "KackTVPlayIn"
+INTENT_CAMERA = "KackTVShowCamera"
+INTENT_CAMERA_CLOSE = "KackTVCloseCamera"
+CAMERA_SECONDS = 120  # a camera asked for by voice
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
 # Sentences for the built-in agent ({…} takes any words). The app and
@@ -74,6 +81,17 @@ SENTENCES = {
     INTENT_PLEX: [
         "(is|do we have|have we got) {query} on plex",
         "(ist|gibt es|haben wir) {query} auf plex",
+    ],
+    INTENT_CAMERA: [
+        f"show [me] [the] {{camera}} (camera|cam) [on [the] {TV}]",
+        f"show [me] [the] (camera|cam) {{camera}} [on [the] {TV}]",
+        f"(zeig|zeige) [mir] [die] {{camera}} (kamera|cam) [(auf dem|am) {FERNSEHER}]",
+        f"(zeig|zeige) [mir] [die] (kamera|cam) {{camera}} [(auf dem|am) {FERNSEHER}]",
+    ],
+    INTENT_CAMERA_CLOSE: [
+        "(close|hide) [the] (camera|cam)",
+        "(schließe|schließ|schliess) [die] kamera",
+        "kamera (schließen|ausblenden|zu|weg)",
     ],
     INTENT_REQUEST: [
         "request {query} [on plex]",
@@ -163,6 +181,11 @@ TEXTS = {
         "play_search": "Searching {app} for {query}.",
         "play_twitch": "Opening {title} on Twitch.",
         "play_opened": "Opening {app}. It cannot search by voice, look for {query} there.",
+        "camera": "Showing {camera}.",
+        "camera_standby": "The TV is off.",
+        "no_camera": "There is no camera called {camera}.",
+        "camera_failed": "{camera} cannot be shown: {error}",
+        "camera_closed": "Closed.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -192,6 +215,11 @@ TEXTS = {
         "play_search": "Ich suche auf {app} nach {query}.",
         "play_twitch": "Ich öffne {title} auf Twitch.",
         "play_opened": "Ich öffne {app}. Suchen per Sprache geht dort nicht, schau dort nach {query}.",
+        "camera": "Ich zeige {camera}.",
+        "camera_standby": "Der Fernseher ist aus.",
+        "no_camera": "Es gibt keine Kamera namens {camera}.",
+        "camera_failed": "{camera} lässt sich nicht zeigen: {error}",
+        "camera_closed": "Geschlossen.",
     },
 }
 
@@ -323,6 +351,49 @@ async def _play(hass: HomeAssistant, entry: ConfigEntry, app: dict, query: str, 
     return _text(language, key, title=title, query=query, app=app["name"])
 
 
+# Not part of a camera's name ("the front door camera on the TV").
+CAMERA_WORDS = {"camera", "cam", "kamera", "the", "die", "der", "das", "on", "tv", "television", "telly",
+                "kacktv", "auf", "dem", "am", "fernseher"}
+
+
+def _camera_words(text: str) -> str:
+    words = re.sub(r"[^a-z0-9äöüß]+", " ", text.casefold()).split()
+    return " ".join(w for w in words if w not in CAMERA_WORDS)
+
+
+def _find_camera(hass: HomeAssistant, spoken: str):
+    """The camera whose name fits the spoken one best (the state)."""
+    wanted = _camera_words(spoken)
+    best, score = None, 0.6
+    for state in hass.states.async_all("camera"):
+        for name in (state.name, state.entity_id.split(".", 1)[1].replace("_", " ")):
+            have = _camera_words(name)
+            if not have or not wanted:
+                continue
+            value = 1.0 if have == wanted else SequenceMatcher(None, wanted, have).ratio()
+            if wanted in have.split() or have in wanted.split() or set(wanted.split()) <= set(have.split()):
+                value = max(value, 0.8)
+            if value > score:
+                best, score = state, value
+    if best is None:
+        raise AssistError("no_camera", camera=spoken)
+    return best
+
+
+async def _camera(hass: HomeAssistant, entry: ConfigEntry, spoken: str, language: str | None) -> str:
+    """Shows the camera full screen on the TV (turning it on)."""
+    state = _find_camera(hass, spoken)
+    try:
+        url = await async_stream_url(hass, state.entity_id)
+    except CameraStreamError as err:
+        raise AssistError("camera_failed", camera=state.name, error=str(err)) from err
+    answer = await entry.runtime_data.client.command("camera", url=url, title=state.name,
+                                                     seconds=CAMERA_SECONDS, turn_on=True)
+    if not answer.get("shown"):
+        return _text(language, "camera_standby")
+    return _text(language, "camera", camera=state.name)
+
+
 async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
@@ -338,6 +409,11 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
             return _text(language, "open", app=app["name"])
         if intent_type in (INTENT_PLEX, INTENT_REQUEST):
             return await _plex(client, intent_type, slots["query"], language)
+        if intent_type == INTENT_CAMERA:
+            return await _camera(hass, entry, slots["camera"], language)
+        if intent_type == INTENT_CAMERA_CLOSE:
+            await client.command("camera_close")
+            return _text(language, "camera_closed")
         if intent_type == INTENT_PLAY:
             return await _play(hass, entry, _play_app(entry, slots["app"]), slots["query"], language)
         player = _music_player(hass, entry)
@@ -392,6 +468,11 @@ INTENTS = [
                   "browser (app 'browser'). Use when an app is named, e.g. 'play Dune on Plex', "
                   "'start Tetris in RetroDECK', 'search the web for the weather'.",
                   {vol.Required("query"): cv.string, vol.Required("app"): cv.string, **TV_NAME}),
+    _KackTVIntent(INTENT_CAMERA, "Shows a security camera (e.g. the front door or doorbell camera) "
+                  "full screen on a KackTV TV, turning the TV on and pausing what plays. 'camera' is "
+                  "the camera's name.",
+                  {vol.Required("camera"): cv.string, **TV_NAME}),
+    _KackTVIntent(INTENT_CAMERA_CLOSE, "Closes the camera shown on a KackTV TV.", {**TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
                   {vol.Required("query"): cv.string, vol.Optional("media_type"): vol.In(MEDIA_TYPES),

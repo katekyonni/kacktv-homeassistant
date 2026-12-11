@@ -75,6 +75,46 @@
           "description": "Seconds on screen; 0 for the default (8 s)."
         }
       }
+    },
+    "show_camera": {
+      "name": "Show camera",
+      "description": "Shows a camera full screen on the TV and pauses what plays; it goes on when the camera closes (after the duration, or with OK or Back on the remote).",
+      "fields": {
+        "device_id": {
+          "name": "TV",
+          "description": "The KackTV device."
+        },
+        "camera_entity": {
+          "name": "Camera",
+          "description": "The camera to show (its live stream through Home Assistant)."
+        },
+        "url": {
+          "name": "Stream address",
+          "description": "Instead of a camera: an address the TV plays itself (RTSP, HLS or MJPEG), e.g. the camera's own RTSP stream for the least delay."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Shown at the top for a moment; the camera's name by default."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on screen; 0 until closed with the remote."
+        },
+        "turn_on": {
+          "name": "Turn on",
+          "description": "Also when the TV is in standby (it turns on). Otherwise it is only shown while the TV is on."
+        }
+      }
+    },
+    "close_camera": {
+      "name": "Close camera",
+      "description": "Closes the camera on the TV; what was paused goes on.",
+      "fields": {
+        "device_id": {
+          "name": "TV",
+          "description": "The KackTV device."
+        }
+      }
     }
   }
 }

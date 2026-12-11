@@ -2,6 +2,7 @@
   "domain": "kacktv",
   "name": "KackTV",
   "after_dependencies": [
+    "camera",
     "music_assistant"
   ],
   "codeowners": [

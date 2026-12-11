@@ -31,3 +31,42 @@ send_notification:
           min: 0
           max: 600
           unit_of_measurement: s
+
+show_camera:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: kacktv
+    camera_entity:
+      selector:
+        entity:
+          domain: camera
+    url:
+      example: "rtsp://192.168.0.20:554/stream1"
+      selector:
+        text:
+    title:
+      example: "Front door"
+      selector:
+        text:
+    duration:
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+    turn_on:
+      default: false
+      selector:
+        boolean:
+
+close_camera:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: kacktv
