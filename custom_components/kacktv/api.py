@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import socket
 from collections.abc import Callable
 from typing import Any
 
@@ -20,6 +21,28 @@ class KackTVAuthError(KackTVError):
     """The token is missing or no longer valid."""
 
 
+def magic_packet(mac: str) -> bytes:
+    """A Wake on LAN packet: six 0xFF, then the MAC address 16 times."""
+    raw = bytes.fromhex(mac.replace(":", "").replace("-", ""))
+    if len(raw) != 6:
+        raise ValueError(f"not a MAC address: {mac}")
+    return b"\xff" * 6 + raw * 16
+
+
+def send_magic_packet(mac: str, broadcast: str | None = None) -> None:
+    """Sends it to the network's broadcast address and to everyone (ports 9 and 7)."""
+    packet = magic_packet(mac)
+    targets = {address for address in (broadcast, "255.255.255.255") if address}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for address in targets:
+            for port in (9, 7):
+                try:
+                    sock.sendto(packet, (address, port))
+                except OSError as err:
+                    _LOGGER.debug("Wake on LAN to %s:%s: %s", address, port, err)
+
+
 class KackTVClient:
     """Talks to one TV."""
 
@@ -29,6 +52,10 @@ class KackTVClient:
             host = f"[{host}]"
         self.base = f"http://{host}:{port}/api"
         self.token = token
+        self._retry = asyncio.Event()  # reconnect now (the TV was just woken)
+
+    def retry_now(self) -> None:
+        self._retry.set()
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
@@ -107,5 +134,9 @@ class KackTVClient:
             except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError) as err:
                 _LOGGER.debug("KackTV events: %s", err)
             on_connection(False)
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 60)
+            try:
+                await asyncio.wait_for(self._retry.wait(), delay)
+                delay = 2
+            except asyncio.TimeoutError:
+                delay = min(delay * 2, 60)
+            self._retry.clear()

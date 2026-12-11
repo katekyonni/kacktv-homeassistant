@@ -15,7 +15,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import KackTVConfigEntry
-from .api import KackTVError
+from .api import KackTVError, send_magic_packet
 from .entity import KackTVEntity
 
 BASE = (F.TURN_ON | F.TURN_OFF | F.SELECT_SOURCE | F.PLAY | F.PAUSE | F.STOP
@@ -44,8 +44,13 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
         return self._state.get("media") or {}
 
     @property
+    def available(self) -> bool:
+        # Asleep or off, it can still be turned on with Wake on LAN.
+        return self.data.available or bool(self.data.wake_on_lan)
+
+    @property
     def state(self) -> MediaPlayerState:
-        if not self._state.get("screen_on", True):
+        if not self.data.available or not self._state.get("screen_on", True):
             return MediaPlayerState.OFF
         if status := STATUS.get(self._media.get("status", "")):
             return status
@@ -145,6 +150,14 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
             raise HomeAssistantError(f"KackTV: {err}") from err
 
     async def async_turn_on(self) -> None:
+        if not self.data.available:
+            wake = self.data.wake_on_lan
+            if not wake:
+                raise HomeAssistantError("KackTV cannot be reached")
+            # The NUC wakes up and turns the TV on; connect again right away.
+            await self.hass.async_add_executor_job(send_magic_packet, wake["mac"], wake.get("broadcast"))
+            self.data.client.retry_now()
+            return
         await self._command("screen", on=True)
 
     async def async_turn_off(self) -> None:

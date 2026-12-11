@@ -19,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import KackTVAuthError, KackTVClient, KackTVError
 from .assist import async_setup_assist
-from .const import CONF_TOKEN, DOMAIN
+from .const import CONF_TOKEN, CONF_WAKE_ON_LAN, DOMAIN
 from .voice_key import async_track_voice_key
 
 PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.REMOTE]
@@ -45,10 +45,17 @@ class KackTVData:
     listeners: list[Callable[[], None]] = field(default_factory=list)
     task: asyncio.Task | None = None
     notify: Any = None  # the notify entity, set when it is added
+    wake_on_lan: dict | None = None  # {mac, broadcast} while it is on at the TV
+    on_wake_change: Callable[[dict | None], None] | None = None
 
     @callback
     def update(self, state: dict) -> None:
         self.state = state
+        wake = state.get("wake_on_lan") if isinstance(state.get("wake_on_lan"), dict) else None
+        if wake != self.wake_on_lan:
+            self.wake_on_lan = wake
+            if self.on_wake_change:
+                self.on_wake_change(wake)
         self._notify()
 
     @callback
@@ -67,15 +74,36 @@ type KackTVConfigEntry = ConfigEntry[KackTVData]
 async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry) -> bool:
     client = KackTVClient(async_get_clientsession(hass), entry.data[CONF_HOST],
                           entry.data[CONF_PORT], entry.data[CONF_TOKEN])
+    wake = entry.data.get(CONF_WAKE_ON_LAN)
     try:
         state = await client.state()
+        available = True
     except KackTVAuthError as err:
         raise ConfigEntryAuthFailed("The TV no longer accepts the token") from err
     except KackTVError as err:
-        raise ConfigEntryNotReady(f"Cannot reach the TV: {err}") from err
+        # Asleep or off: with Wake on LAN it can still be turned on.
+        if not wake:
+            raise ConfigEntryNotReady(f"Cannot reach the TV: {err}") from err
+        state, available = {}, False
 
-    data = KackTVData(client=client, device_id=entry.unique_id or entry.entry_id, state=state, available=True)
+    data = KackTVData(client=client, device_id=entry.unique_id or entry.entry_id, state=state,
+                      available=available, wake_on_lan=wake)
+    if available:
+        data.update(state)
     entry.runtime_data = data
+
+    @callback
+    def remember_wake(wake: dict | None) -> None:
+        """Keeps how to wake the TV (or forgets it when Wake on LAN is off)."""
+        new = {k: v for k, v in entry.data.items() if k != CONF_WAKE_ON_LAN}
+        if wake:
+            new[CONF_WAKE_ON_LAN] = wake
+        if new != dict(entry.data):
+            hass.config_entries.async_update_entry(entry, data=new)
+
+    data.on_wake_change = remember_wake
+    if available:
+        remember_wake(data.wake_on_lan)
 
     async def listen() -> None:
         try:
