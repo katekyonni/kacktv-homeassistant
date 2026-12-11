@@ -1,12 +1,15 @@
 """Voice control of the TV with Assist.
 
-Five intents: search YouTube, open an app, play music (through Music
+Six intents: search YouTube, open an app, play music (through Music
 Assistant, on the TV's Music Assistant player), ask whether a movie or show
-is on Plex (and open it in Plezy) and request one (through Seerr, which the
-TV is signed in to). An LLM conversation agent
-gets them as tools; the built-in agent understands them through sentence
-triggers in English and German, e.g. "search YouTube for cat videos",
-"open Spotify on the TV", "spiele Queen auf dem Fernseher".
+is on Plex (and open it in Plezy), request one (through Seerr, which the
+TV is signed in to) and play something in an app: a movie or show in Plex
+HTPC or Plezy, a game in RetroDECK, a search on YouTube, the web or Prime
+Video, a Twitch channel (the TV's API command play_in_app). An LLM
+conversation agent gets them as tools; the built-in agent understands them
+through sentence triggers in English and German, e.g. "search YouTube for
+cat videos", "open Spotify on the TV", "spiele Queen auf dem Fernseher",
+"play Dune on Plex", "starte Tetris in RetroDECK".
 
 The TV is the one whose voice assistant heard the command, the one named in
 the request, or the only one set up.
@@ -43,6 +46,7 @@ INTENT_OPEN = "KackTVOpenApp"
 INTENT_MUSIC = "KackTVPlayMusic"
 INTENT_PLEX = "KackTVOnPlex"
 INTENT_REQUEST = "KackTVRequest"
+INTENT_PLAY = "KackTVPlayIn"
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
 # Sentences for the built-in agent ({…} takes any words). The app and
@@ -69,10 +73,7 @@ SENTENCES = {
     ],
     INTENT_PLEX: [
         "(is|do we have|have we got) {query} on plex",
-        "(watch|open|show me) {query} (on|in) plex",
         "(ist|gibt es|haben wir) {query} auf plex",
-        "(öffne|zeig|zeige) [mir] {query} (auf|in) plex",
-        "ich will {query} auf plex (sehen|schauen|gucken)",
     ],
     INTENT_REQUEST: [
         "request {query} [on plex]",
@@ -81,6 +82,56 @@ SENTENCES = {
         "{query} (auf plex|für plex) anfragen",
         "(füge|füg) {query} (zu plex|plex) hinzu",
     ],
+}
+
+# "Play <query> on <app>": one trigger per app (the TV's app id), each
+# naming its app, so other "play … in/on …" sentences stay with Home
+# Assistant. YouTube's "find/zeig" sentences belong to the search intent.
+SPOKEN_APPS = {
+    "plex-htpc": "plex",
+    "plezy": "plezy",
+    "youtube": "youtube",
+    "twitch-tv": "twitch",
+    "netflix": "netflix",
+    "disney-plus": "(disney plus|disney+|disney)",
+    "prime-video": "(prime video|amazon prime video|amazon prime|prime|amazon)",
+    "rtl-plus": "(rtl plus|rtl+)",
+    "spotify-tv": "spotify",
+}
+
+
+def _play_sentences(app_id: str, spoken: str) -> list[str]:
+    show = "" if app_id == "youtube" else "|zeig|zeige|öffne|starte"
+    sentences = [
+        f"(play|watch|put on|start) {{query}} (on|in) {spoken}",
+        f"(spiel|spiele|spielt|schau|schaue{show}) [mir] {{query}} (auf|in|bei) {spoken} [ab|an]",
+        f"ich (will|möchte) {{query}} (auf|in|bei) {spoken} (sehen|schauen|gucken|hören)",
+    ]
+    if app_id == "plex-htpc":
+        sentences.append("(open|show me) {query} (on|in) plex")
+    return sentences
+
+
+PLAY_SENTENCES = {app_id: _play_sentences(app_id, spoken) for app_id, spoken in SPOKEN_APPS.items()}
+PLAY_SENTENCES["retrodeck"] = [
+    "(play|start|launch|open) [the game] {query} (in|on|with) retrodeck",
+    "(spiel|spiele|starte|öffne) [das spiel] {query} (in|auf|mit) retrodeck",
+]
+PLAY_SENTENCES["browser"] = [
+    "search [for] {query} (on|in) [the] (web|internet|browser)",
+    "search the (web|internet) for {query}",
+    "look up {query} (on|in) [the] (web|internet|browser)",
+    "(suche|such) [nach] {query} (im|in dem|auf dem) (internet|web|browser|netz)",
+    "(suche|such) (im|in dem) (internet|web|browser|netz) nach {query}",
+]
+# Names an LLM may give for the apps.
+APP_ALIASES = {
+    "plex": "plex-htpc", "plex htpc": "plex-htpc", "plezy": "plezy", "youtube": "youtube",
+    "twitch": "twitch-tv", "netflix": "netflix", "disney": "disney-plus", "disney plus": "disney-plus",
+    "disney+": "disney-plus", "prime": "prime-video", "prime video": "prime-video", "amazon": "prime-video",
+    "amazon prime": "prime-video", "rtl": "rtl-plus", "rtl plus": "rtl-plus", "rtl+": "rtl-plus",
+    "spotify": "spotify-tv", "retrodeck": "retrodeck", "games": "retrodeck", "game": "retrodeck",
+    "browser": "browser", "web": "browser", "internet": "browser", "brave": "browser",
 }
 
 TEXTS = {
@@ -102,6 +153,16 @@ TEXTS = {
         "request_already": "{title} was requested already.",
         "not_found": "I could not find {query}.",
         "no_seerr": "Requests are not set up on the TV.",
+        "play_plex": "Playing {title} in Plex.",
+        "play_plezy": "Looking for {title} in Plezy.",
+        "play_not_on_plex": "{query} is not on Plex.",
+        "play_no_plex": "Opening Plex. To play titles by voice, sign the TV in to Plex in Settings, Apps, Seerr.",
+        "play_game": "Starting {title}.",
+        "play_no_game": "There is no game called {query} in RetroDECK.",
+        "play_web": "Searching the web for {query}.",
+        "play_search": "Searching {app} for {query}.",
+        "play_twitch": "Opening {title} on Twitch.",
+        "play_opened": "Opening {app}. It cannot search by voice, look for {query} there.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -121,6 +182,16 @@ TEXTS = {
         "request_already": "{title} wurde schon angefragt.",
         "not_found": "Ich habe {query} nicht gefunden.",
         "no_seerr": "Anfragen sind auf dem Fernseher nicht eingerichtet.",
+        "play_plex": "Ich spiele {title} in Plex ab.",
+        "play_plezy": "Ich suche {title} in Plezy.",
+        "play_not_on_plex": "{query} ist nicht auf Plex.",
+        "play_no_plex": "Ich öffne Plex. Damit Titel per Sprache starten, melde den Fernseher unter Einstellungen, Apps, Seerr bei Plex an.",
+        "play_game": "Ich starte {title}.",
+        "play_no_game": "In RetroDECK gibt es kein Spiel namens {query}.",
+        "play_web": "Ich suche im Internet nach {query}.",
+        "play_search": "Ich suche auf {app} nach {query}.",
+        "play_twitch": "Ich öffne {title} auf Twitch.",
+        "play_opened": "Ich öffne {app}. Suchen per Sprache geht dort nicht, schau dort nach {query}.",
     },
 }
 
@@ -210,6 +281,48 @@ async def _plex(client, intent_type: str, query: str, language: str | None) -> s
     return _text(language, key, title=title)
 
 
+def _app_by_id(entry: ConfigEntry, app_id: str) -> dict:
+    for app in entry.runtime_data.state.get("apps", []):
+        if app.get("id") == app_id and app.get("installed"):
+            return app
+    raise AssistError("no_app", app=app_id)
+
+
+def _play_app(entry: ConfigEntry, wanted: str) -> dict:
+    """The app to play in: a known name ("plex" is Plex HTPC), else any app."""
+    app_id = APP_ALIASES.get(" ".join(wanted.casefold().split()))
+    if not app_id:
+        return _find_app(entry, wanted)
+    try:
+        return _app_by_id(entry, app_id)
+    except AssistError:
+        raise AssistError("no_app", app=wanted) from None
+
+
+async def _play(hass: HomeAssistant, entry: ConfigEntry, app: dict, query: str, language: str | None) -> str:
+    """Plays or searches it in the app, through the TV."""
+    if app["id"] == "spotify-tv":
+        # The Spotify app takes no search: Music Assistant plays it (from
+        # Spotify, when it has it) on the TV.
+        try:
+            player = _music_player(hass, entry)
+        except AssistError:
+            pass
+        else:
+            await hass.services.async_call("music_assistant", "play_media",
+                                           {"entity_id": player, "media_id": query}, blocking=True)
+            return _text(language, "music", query=query)
+    answer = await entry.runtime_data.client.command("play_in_app", app=app["id"], query=query)
+    result, title = answer.get("result"), answer.get("title") or query
+    if result == "not_found":
+        return _text(language, "play_no_game" if app["id"] == "retrodeck" else "play_not_on_plex", query=query)
+    key = {"playing": "play_plex", "no_plex": "play_no_plex", "started": "play_game",
+           "opened": "play_opened"}.get(result)
+    if not key:  # searching
+        key = {"plezy": "play_plezy", "browser": "play_web", "twitch-tv": "play_twitch"}.get(app["id"], "play_search")
+    return _text(language, key, title=title, query=query, app=app["name"])
+
+
 async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
@@ -225,6 +338,8 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
             return _text(language, "open", app=app["name"])
         if intent_type in (INTENT_PLEX, INTENT_REQUEST):
             return await _plex(client, intent_type, slots["query"], language)
+        if intent_type == INTENT_PLAY:
+            return await _play(hass, entry, _play_app(entry, slots["app"]), slots["query"], language)
         player = _music_player(hass, entry)
         data: dict[str, Any] = {"entity_id": player, "media_id": slots["query"]}
         if slots.get("media_type") in MEDIA_TYPES:
@@ -271,6 +386,12 @@ INTENTS = [
     _KackTVIntent(INTENT_REQUEST, "Requests a movie or TV show for the Plex server through Seerr "
                   "(signed in on the KackTV TV). Use when someone asks to add or request a title.",
                   {vol.Required("query"): cv.string, **TV_NAME}),
+    _KackTVIntent(INTENT_PLAY, "Plays or finds something in an app on a KackTV TV: a movie or show "
+                  "in Plex (plays it right away) or Plezy, a game in RetroDECK, a video on YouTube, a "
+                  "channel on Twitch, a title on Prime Video, music on Spotify, or a web search in the "
+                  "browser (app 'browser'). Use when an app is named, e.g. 'play Dune on Plex', "
+                  "'start Tetris in RetroDECK', 'search the web for the weather'.",
+                  {vol.Required("query"): cv.string, vol.Required("app"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
                   {vol.Required("query"): cv.string, vol.Optional("media_type"): vol.In(MEDIA_TYPES),
@@ -286,19 +407,25 @@ async def async_setup_assist(hass: HomeAssistant) -> None:
     for handler in INTENTS:
         intent.async_register(hass, handler)
 
-    for intent_type, sentences in SENTENCES.items():
-        async def action(run_variables: dict, context: Any = None, _type: str = intent_type) -> ScriptRunResult:
+    triggers = [(intent_type, sentences, {}) for intent_type, sentences in SENTENCES.items()]
+    # "play … on <app>": the app is in the sentence, not a slot.
+    triggers += [(INTENT_PLAY, sentences, {"app": app_id}) for app_id, sentences in PLAY_SENTENCES.items()]
+    for intent_type, sentences, fixed in triggers:
+        async def action(run_variables: dict, context: Any = None, _type: str = intent_type,
+                         _fixed: dict = fixed) -> ScriptRunResult:
             trigger = run_variables["trigger"]
             language = (trigger.get("user_input") or {}).get("language")
-            speech = await _run(hass, _type, dict(trigger.get("slots") or {}), trigger.get("device_id"), language)
+            slots = {**dict(trigger.get("slots") or {}), **_fixed}
+            speech = await _run(hass, _type, slots, trigger.get("device_id"), language)
             return ScriptRunResult(conversation_response=speech, service_response=None, variables={})
 
+        name = f"KackTV {intent_type}" + (f" {fixed['app']}" if fixed else "")
         try:
             config = await async_validate_trigger_config(
                 hass, [{"platform": "conversation", "command": sentences}])
-            await async_initialize_triggers(hass, config, action, DOMAIN, f"KackTV {intent_type}", _log)
+            await async_initialize_triggers(hass, config, action, DOMAIN, name, _log)
         except Exception:  # the built-in agent's sentences are optional; the intents stay
-            _LOGGER.exception("Cannot register the KackTV voice sentences for %s", intent_type)
+            _LOGGER.exception("Cannot register the KackTV voice sentences for %s", name)
 
 
 @callback
