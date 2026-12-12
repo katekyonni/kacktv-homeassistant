@@ -31,6 +31,14 @@ send_notification:
           min: 0
           max: 600
           unit_of_measurement: s
+    actions:
+      example: '[{"action": "OPEN_DOOR", "title": "Open the door"}, {"action": "IGNORE", "title": "Ignore"}]'
+      selector:
+        object:
+    tag:
+      example: "front-door"
+      selector:
+        text:
 
 show_camera:
   fields:

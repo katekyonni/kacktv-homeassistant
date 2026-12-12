@@ -61,7 +61,13 @@ SEND_NOTIFICATION_SCHEMA = vol.Schema({
     vol.Optional("image_url"): cv.url,
     vol.Optional("camera_entity"): cv.entity_id,
     vol.Optional("duration", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=600)),
+    # Buttons: the event kacktv_notification_action tells which was chosen
+    # (with the tag as "notification").
+    vol.Optional("actions"): vol.All(cv.ensure_list, vol.Length(max=3), [vol.Schema({
+        vol.Required("action"): cv.string, vol.Required("title"): cv.string})]),
+    vol.Optional("tag"): cv.string,
 })
+EVENT_NOTIFICATION_ACTION = "kacktv_notification_action"
 
 
 @dataclass
@@ -135,9 +141,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry) -> bo
     if available:
         remember_wake(data.wake_on_lan)
 
+    @callback
+    def on_event(event: dict) -> None:
+        """A button of a notification chosen on the TV (action None: closed
+        with Back or timed out): the event kacktv_notification_action."""
+        if event.get("event") != "notification_action":
+            return
+        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, data.device_id)})
+        hass.bus.async_fire(EVENT_NOTIFICATION_ACTION, {
+            "device_id": device.id if device else None, "tv": entry.title,
+            "notification": event.get("notification"), "action": event.get("action")})
+
     async def listen() -> None:
         try:
-            await client.listen(data.update, data.connection)
+            await client.listen(data.update, data.connection, on_event)
         except KackTVAuthError:
             entry.async_start_reauth(hass)
 
@@ -226,6 +243,10 @@ def _register_services(hass: HomeAssistant) -> None:
     async def send_notification(call: ServiceCall) -> None:
         entry = tv_entry(call.data["device_id"])
         extra: dict[str, Any] = {"duration": call.data["duration"]}
+        if call.data.get("actions"):
+            extra["actions"] = call.data["actions"]
+        if call.data.get("tag"):
+            extra["tag"] = call.data["tag"]
         if camera := call.data.get("camera_entity"):
             image = await async_get_image(hass, camera)
             extra["image"] = base64.b64encode(image.content).decode()

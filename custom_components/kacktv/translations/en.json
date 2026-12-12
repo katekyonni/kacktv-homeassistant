@@ -73,6 +73,14 @@
         "duration": {
           "name": "Duration",
           "description": "Seconds on screen; 0 for the default (8 s)."
+        },
+        "actions": {
+          "name": "Buttons",
+          "description": "Up to 3 buttons, each with an action and a title. The notification then takes the remote until one is chosen; the event kacktv_notification_action tells which (its action, or none when closed)."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A name for the notification, sent back with the event kacktv_notification_action."
         }
       }
     },

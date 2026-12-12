@@ -111,19 +111,27 @@ class KackTVClient:
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise KackTVError(str(err)) from err
 
-    async def listen(self, on_state: Callable[[dict], None], on_connection: Callable[[bool], None]) -> None:
-        """Follows /api/events until cancelled, reconnecting with backoff."""
+    async def listen(self, on_state: Callable[[dict], None], on_connection: Callable[[bool], None],
+                     on_event: Callable[[dict], None] | None = None) -> None:
+        """Follows /api/events until cancelled, reconnecting with backoff.
+        Messages with "event" (a notification's button chosen) go to on_event;
+        TVs before them ignore ?events=1 and send only states."""
         delay = 2
         while True:
             try:
                 async with self._session.ws_connect(
-                    self.base + "/events", headers=self._headers(), heartbeat=30,
+                    self.base + "/events?events=1", headers=self._headers(), heartbeat=30,
                 ) as ws:
                     delay = 2
                     on_connection(True)
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
-                            on_state(json.loads(msg.data))
+                            message = json.loads(msg.data)
+                            if "event" in message:
+                                if on_event:
+                                    on_event(message)
+                            else:
+                                on_state(message)
                         elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                             break
             except aiohttp.WSServerHandshakeError as err:

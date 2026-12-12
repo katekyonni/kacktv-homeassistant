@@ -73,6 +73,14 @@
         "duration": {
           "name": "Dauer",
           "description": "Sekunden auf dem Bildschirm; 0 für den Standard (8 s)."
+        },
+        "actions": {
+          "name": "Schaltflächen",
+          "description": "Bis zu 3 Schaltflächen, jede mit action und title. Die Benachrichtigung bekommt dann die Fernbedienung, bis eine gewählt ist; das Ereignis kacktv_notification_action sagt welche (ihre action, oder keine, wenn sie geschlossen wurde)."
+        },
+        "tag": {
+          "name": "Kennung",
+          "description": "Ein Name für die Benachrichtigung, der mit dem Ereignis kacktv_notification_action zurückkommt."
         }
       }
     },
