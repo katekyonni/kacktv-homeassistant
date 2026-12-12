@@ -56,6 +56,7 @@ INTENT_PLAY = "KackTVPlayIn"
 INTENT_CAMERA = "KackTVShowCamera"
 INTENT_CAMERA_CLOSE = "KackTVCloseCamera"
 INTENT_FRIGATE_CLIP = "KackTVFrigateClip"
+INTENT_SLEEP_TIMER = "KackTVSleepTimer"
 CAMERA_SECONDS = 120  # a camera asked for by voice
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
@@ -101,6 +102,17 @@ SENTENCES = {
         "(close|hide) [the] (camera|cam)",
         "(schließe|schließ|schliess) [die] kamera",
         "kamera (schließen|ausblenden|zu|weg)",
+    ],
+    INTENT_SLEEP_TIMER: [
+        f"(turn|switch) [the] {TV} off in {{duration}}",
+        f"(turn|switch) off [the] {TV} in {{duration}}",
+        "[set [a|the]] sleep timer (for|to) {duration}",
+        "(cancel|stop) [the] sleep timer",
+        "sleep timer {duration}",
+        f"(schalte|schalt) den {FERNSEHER} in {{duration}} aus",
+        f"{FERNSEHER} in {{duration}} ausschalten",
+        "[stelle|stell] [den|einen] sleep timer (auf|für) {duration} [ein]",
+        "(stoppe|stopp|beende|lösche) den sleep timer",
     ],
     INTENT_REQUEST: [
         "request {query} [on plex]",
@@ -198,6 +210,9 @@ TEXTS = {
         "clip": "Showing {title}.",
         "no_clip": "{camera} has recorded no {label}.",
         "not_frigate": "{camera} is not a Frigate camera.",
+        "sleep_timer": "The TV switches off in {minutes} minutes.",
+        "sleep_timer_off": "The sleep timer is off.",
+        "sleep_timer_unclear": "How long? Say for example in 30 minutes.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -235,6 +250,9 @@ TEXTS = {
         "clip": "Ich zeige {title}.",
         "no_clip": "{camera} hat kein {label} aufgenommen.",
         "not_frigate": "{camera} ist keine Frigate-Kamera.",
+        "sleep_timer": "Der Fernseher schaltet sich in {minutes} Minuten aus.",
+        "sleep_timer_off": "Der Sleep-Timer ist aus.",
+        "sleep_timer_unclear": "Wie lange? Sag zum Beispiel in 30 Minuten.",
     },
 }
 
@@ -441,6 +459,58 @@ async def _frigate_clip(hass: HomeAssistant, entry: ConfigEntry, spoken_camera: 
     return _text(language, "clip", title=title)
 
 
+# Spoken numbers (speech-to-text mostly writes digits).
+NUMBER_WORDS = {
+    "a": 1, "an": 1, "one": 1, "ein": 1, "eine": 1, "einer": 1, "einen": 1, "two": 2, "zwei": 2,
+    "three": 3, "drei": 3, "four": 4, "vier": 4, "five": 5, "fünf": 5, "ten": 10, "zehn": 10,
+    "fifteen": 15, "fünfzehn": 15, "twenty": 20, "zwanzig": 20, "thirty": 30, "dreißig": 30,
+    "dreissig": 30, "forty": 40, "vierzig": 40, "forty-five": 45, "fünfundvierzig": 45, "fifty": 50,
+    "fünfzig": 50, "sixty": 60, "sechzig": 60, "ninety": 90, "neunzig": 90,
+}
+SLEEP_TIMER_MAX = 240  # minutes, as the TV takes
+
+
+def sleep_minutes(spoken: str | None) -> int | None:
+    """Minutes of a spoken duration ("30 minutes", "1.5 hours", "half an
+    hour", "eineinhalb Stunden"); 0 for none/off; None if unclear."""
+    text = " ".join((spoken or "").casefold().replace(",", ".").split())
+    if not text or text in {"off", "aus", "none", "cancel", "stop"}:
+        return 0
+    text = re.sub(r"^(in|for|to|auf|für|nach) ", "", text)
+    if re.search(r"\b(half an hour|halbe stunde|halben stunde)\b", text):
+        return 30
+    if re.search(r"\b(an hour and a half|one and a half hours?|eineinhalb|anderthalb)\b", text):
+        return 90
+    if re.search(r"\b(quarter of an hour|viertelstunde)\b", text):
+        return 15
+    total, found = 0.0, False
+    for amount, unit in re.findall(r"([\d.]+|[a-zäöüß-]+)\s+(hours?|hrs?|h|stunden?|std|minutes?|mins?|minuten?|min)\b",
+                                    text):
+        try:
+            value = float(amount)
+        except ValueError:
+            if amount not in NUMBER_WORDS:
+                continue
+            value = NUMBER_WORDS[amount]
+        total += value * (60 if unit[0] in "hs" else 1)
+        found = True
+    if not found:
+        number = re.fullmatch(r"[\d.]+", text)  # a bare number: minutes
+        if not number:
+            return None
+        total = float(text)
+    minutes = round(total)
+    return minutes if 0 < minutes <= SLEEP_TIMER_MAX else None
+
+
+async def _sleep_timer(entry: ConfigEntry, spoken: str | None, language: str | None) -> str:
+    minutes = sleep_minutes(spoken)
+    if minutes is None:
+        return _text(language, "sleep_timer_unclear")
+    await entry.runtime_data.client.command("sleep_timer", minutes=minutes)
+    return _text(language, "sleep_timer", minutes=minutes) if minutes else _text(language, "sleep_timer_off")
+
+
 async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
@@ -463,6 +533,8 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
         if intent_type == INTENT_CAMERA_CLOSE:
             await client.command("camera_close")
             return _text(language, "camera_closed")
+        if intent_type == INTENT_SLEEP_TIMER:
+            return await _sleep_timer(entry, slots.get("duration"), language)
         if intent_type == INTENT_PLAY:
             return await _play(hass, entry, _play_app(entry, slots["app"]), slots["query"], language)
         player = _music_player(hass, entry)
@@ -526,6 +598,10 @@ INTENTS = [
                   "KackTV TV, e.g. 'show the last person at the front door' or 'who was at the door'. "
                   "'label' is the object (person, car, dog, cat, package, bicycle), empty for any event.",
                   {vol.Required("camera"): cv.string, vol.Optional("label"): cv.string, **TV_NAME}),
+    _KackTVIntent(INTENT_SLEEP_TIMER, "Sets the sleep timer of a KackTV TV: it switches off after the "
+                  "duration, e.g. 'turn the TV off in 30 minutes'. 'duration' like '30 minutes' or "
+                  "'1 hour' (at most 4 hours); 'off' cancels the timer.",
+                  {vol.Optional("duration"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
                   {vol.Required("query"): cv.string, vol.Optional("media_type"): vol.In(MEDIA_TYPES),

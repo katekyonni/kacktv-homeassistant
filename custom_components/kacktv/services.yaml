@@ -105,3 +105,20 @@ close_camera:
       selector:
         device:
           integration: kacktv
+
+sleep_timer:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: kacktv
+    minutes:
+      required: true
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 5
+          unit_of_measurement: min

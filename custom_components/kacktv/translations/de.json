@@ -145,6 +145,20 @@
           "description": "Auch wenn der Fernseher im Standby ist (er schaltet sich ein)."
         }
       }
+    },
+    "sleep_timer": {
+      "name": "Sleep-Timer",
+      "description": "Schaltet den Fernseher nach einer Weile aus, wie seine Ein/Aus-Taste. 0 schaltet den Timer ab.",
+      "fields": {
+        "device_id": {
+          "name": "Fernseher",
+          "description": "Das KackTV-Gerät."
+        },
+        "minutes": {
+          "name": "Minuten",
+          "description": "Minuten, bis sich der Fernseher ausschaltet (0: kein Timer)."
+        }
+      }
     }
   },
   "selector": {

@@ -48,6 +48,11 @@ SHOW_FRIGATE_CLIP_SCHEMA = vol.Schema({
 })
 CLOSE_CAMERA_SCHEMA = vol.Schema({vol.Required("device_id"): cv.string})
 
+SLEEP_TIMER_SCHEMA = vol.Schema({
+    vol.Required("device_id"): cv.string,
+    vol.Required("minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
+})
+
 SEND_NOTIFICATION_SCHEMA = vol.Schema({
     vol.Required("device_id"): cv.string,
     vol.Optional("title", default=""): cv.string,
@@ -205,6 +210,15 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "show_frigate_clip", show_frigate_clip, SHOW_FRIGATE_CLIP_SCHEMA,
                                  supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "close_camera", close_camera, CLOSE_CAMERA_SCHEMA)
+
+    async def sleep_timer(call: ServiceCall) -> None:
+        entry = tv_entry(call.data["device_id"])
+        try:
+            await entry.runtime_data.client.command("sleep_timer", minutes=call.data["minutes"])
+        except KackTVError as err:
+            raise HomeAssistantError(f"KackTV: {err}") from err
+
+    hass.services.async_register(DOMAIN, "sleep_timer", sleep_timer, SLEEP_TIMER_SCHEMA)
     # Frigate's live view with boxes, for the TV (source "frigate_boxes").
     hass.http.register_view(FrigateBoxesView(hass))
 

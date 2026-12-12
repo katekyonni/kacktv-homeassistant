@@ -145,6 +145,20 @@
           "description": "Also when the TV is in standby (it turns on)."
         }
       }
+    },
+    "sleep_timer": {
+      "name": "Sleep timer",
+      "description": "Switches the TV off after a while, like its power button. 0 cancels the timer.",
+      "fields": {
+        "device_id": {
+          "name": "TV",
+          "description": "The KackTV device."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Minutes until the TV switches off (0: no timer)."
+        }
+      }
     }
   },
   "selector": {
