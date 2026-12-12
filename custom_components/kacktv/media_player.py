@@ -29,7 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry,
 
 
 SOUND_NORMAL = "Normal"
-SOUND_NIGHT = "Night"
+SOUND_BOOST = "Boost voices"
 
 
 class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
@@ -67,25 +67,25 @@ class KackTVMediaPlayer(KackTVEntity, MediaPlayerEntity):
             features |= F.SEEK
         if self._state.get("volume"):  # only for headphones and speakers, not HDMI
             features |= F.VOLUME_SET | F.VOLUME_STEP | F.VOLUME_MUTE
-        if "night_mode" in self._state:  # KackTV with night mode
+        if "voice_boost" in self._state:  # KackTV with boost voices
             features |= F.SELECT_SOUND_MODE
         return features
 
-    # Night mode: quiet scenes louder, loud scenes quieter, voices clearer.
+    # Boost voices: voices clearer, quiet scenes louder, loud scenes quieter.
     @property
     def sound_mode_list(self) -> list[str]:
-        return [SOUND_NORMAL, SOUND_NIGHT]
+        return [SOUND_NORMAL, SOUND_BOOST]
 
     @property
     def sound_mode(self) -> str | None:
-        if "night_mode" not in self._state:
+        if "voice_boost" not in self._state:
             return None
-        return SOUND_NIGHT if self._state["night_mode"] else SOUND_NORMAL
+        return SOUND_BOOST if self._state["voice_boost"] else SOUND_NORMAL
 
     async def async_select_sound_mode(self, sound_mode: str) -> None:
-        if sound_mode not in (SOUND_NORMAL, SOUND_NIGHT):
+        if sound_mode not in (SOUND_NORMAL, SOUND_BOOST):
             raise HomeAssistantError(f"Unknown sound mode {sound_mode}")
-        await self._command("night_mode", on=sound_mode == SOUND_NIGHT)
+        await self._command("voice_boost", on=sound_mode == SOUND_BOOST)
 
     @property
     def source_list(self) -> list[str]:

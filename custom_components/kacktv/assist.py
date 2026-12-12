@@ -57,7 +57,7 @@ INTENT_CAMERA = "KackTVShowCamera"
 INTENT_CAMERA_CLOSE = "KackTVCloseCamera"
 INTENT_FRIGATE_CLIP = "KackTVFrigateClip"
 INTENT_SLEEP_TIMER = "KackTVSleepTimer"
-INTENT_NIGHT_MODE = "KackTVNightMode"
+INTENT_VOICE_BOOST = "KackTVVoiceBoost"
 CAMERA_SECONDS = 120  # a camera asked for by voice
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
@@ -124,23 +124,28 @@ SENTENCES = {
     ],
 }
 
-# Night mode on/off: the state is in the sentence.
-NIGHT_SENTENCES = {
+# Boost voices on/off: the state is in the sentence.
+BOOST_SENTENCES = {
     True: [
-        "(turn|switch) [the] night mode on",
-        "(turn|switch) on [the] night mode",
-        "(enable|activate) [the] night mode",
-        "night mode on",
-        "(schalte|schalt|mach) [den] nachtmodus (an|ein)",
-        "nachtmodus (an|ein|einschalten|aktivieren)",
+        "boost [the] voices",
+        "(turn|switch) [the] voice boost on",
+        "(turn|switch) on [the] voice boost",
+        "(enable|activate) [the] voice boost",
+        "voice boost on",
+        "stimmen verstärken",
+        "make [the] voices clearer",
+        "(schalte|schalt|mach) [die] stimmenverstärkung (an|ein)",
+        "stimmenverstärkung (an|ein|einschalten|aktivieren)",
     ],
     False: [
-        "(turn|switch) [the] night mode off",
-        "(turn|switch) off [the] night mode",
-        "(disable|deactivate) [the] night mode",
-        "night mode off",
-        "(schalte|schalt|mach) [den] nachtmodus aus",
-        "nachtmodus (aus|ausschalten|deaktivieren)",
+        "stop boosting [the] voices",
+        "(turn|switch) [the] voice boost off",
+        "(turn|switch) off [the] voice boost",
+        "(disable|deactivate) [the] voice boost",
+        "voice boost off",
+        "stimmen nicht [mehr] verstärken",
+        "(schalte|schalt|mach) [die] stimmenverstärkung aus",
+        "stimmenverstärkung (aus|ausschalten|deaktivieren)",
     ],
 }
 
@@ -234,9 +239,9 @@ TEXTS = {
         "sleep_timer": "The TV switches off in {minutes} minutes.",
         "sleep_timer_off": "The sleep timer is off.",
         "sleep_timer_unclear": "How long? Say for example in 30 minutes.",
-        "night_on": "Night mode is on.",
-        "night_off": "Night mode is off.",
-        "night_unsupported": "This TV has no night mode yet. Update it first.",
+        "boost_on": "Voices are boosted.",
+        "boost_off": "Voices are no longer boosted.",
+        "boost_unsupported": "This TV cannot boost voices yet. Update it first.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -277,9 +282,9 @@ TEXTS = {
         "sleep_timer": "Der Fernseher schaltet sich in {minutes} Minuten aus.",
         "sleep_timer_off": "Der Sleep-Timer ist aus.",
         "sleep_timer_unclear": "Wie lange? Sag zum Beispiel in 30 Minuten.",
-        "night_on": "Der Nachtmodus ist an.",
-        "night_off": "Der Nachtmodus ist aus.",
-        "night_unsupported": "Dieser Fernseher hat noch keinen Nachtmodus. Aktualisiere ihn zuerst.",
+        "boost_on": "Die Stimmen werden verstärkt.",
+        "boost_off": "Die Stimmen werden nicht mehr verstärkt.",
+        "boost_unsupported": "Dieser Fernseher kann Stimmen noch nicht verstärken. Aktualisiere ihn zuerst.",
     },
 }
 
@@ -560,13 +565,13 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
         if intent_type == INTENT_CAMERA_CLOSE:
             await client.command("camera_close")
             return _text(language, "camera_closed")
-        if intent_type == INTENT_NIGHT_MODE:
-            if "night_mode" not in entry.runtime_data.state:
-                return _text(language, "night_unsupported")
+        if intent_type == INTENT_VOICE_BOOST:
+            if "voice_boost" not in entry.runtime_data.state:
+                return _text(language, "boost_unsupported")
             on = slots.get("on")
             on = on if isinstance(on, bool) else str(on).casefold() in {"on", "true", "an", "ein"}
-            await client.command("night_mode", on=on)
-            return _text(language, "night_on" if on else "night_off")
+            await client.command("voice_boost", on=on)
+            return _text(language, "boost_on" if on else "boost_off")
         if intent_type == INTENT_SLEEP_TIMER:
             return await _sleep_timer(entry, slots.get("duration"), language)
         if intent_type == INTENT_PLAY:
@@ -636,8 +641,9 @@ INTENTS = [
                   "duration, e.g. 'turn the TV off in 30 minutes'. 'duration' like '30 minutes' or "
                   "'1 hour' (at most 4 hours); 'off' cancels the timer.",
                   {vol.Optional("duration"): cv.string, **TV_NAME}),
-    _KackTVIntent(INTENT_NIGHT_MODE, "Switches the night mode of a KackTV TV on or off: quiet scenes "
-                  "louder, loud scenes quieter, voices clearer. 'on' is 'on' or 'off'.",
+    _KackTVIntent(INTENT_VOICE_BOOST, "Switches 'boost voices' of a KackTV TV on or off: voices clearer, "
+                  "quiet scenes louder, loud scenes quieter. Use when voices are hard to understand. "
+                  "'on' is 'on' or 'off'.",
                   {vol.Required("on"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
@@ -657,7 +663,7 @@ async def async_setup_assist(hass: HomeAssistant) -> None:
     triggers = [(intent_type, sentences, {}) for intent_type, sentences in SENTENCES.items()]
     # "play … on <app>": the app is in the sentence, not a slot.
     triggers += [(INTENT_PLAY, sentences, {"app": app_id}) for app_id, sentences in PLAY_SENTENCES.items()]
-    triggers += [(INTENT_NIGHT_MODE, sentences, {"on": on}) for on, sentences in NIGHT_SENTENCES.items()]
+    triggers += [(INTENT_VOICE_BOOST, sentences, {"on": on}) for on, sentences in BOOST_SENTENCES.items()]
     for intent_type, sentences, fixed in triggers:
         async def action(run_variables: dict, context: Any = None, _type: str = intent_type,
                          _fixed: dict = fixed) -> ScriptRunResult:
