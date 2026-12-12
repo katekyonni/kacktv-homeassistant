@@ -57,6 +57,7 @@ INTENT_CAMERA = "KackTVShowCamera"
 INTENT_CAMERA_CLOSE = "KackTVCloseCamera"
 INTENT_FRIGATE_CLIP = "KackTVFrigateClip"
 INTENT_SLEEP_TIMER = "KackTVSleepTimer"
+INTENT_NIGHT_MODE = "KackTVNightMode"
 CAMERA_SECONDS = 120  # a camera asked for by voice
 MEDIA_TYPES = ["artist", "album", "track", "playlist", "radio", "podcast", "audiobook"]
 
@@ -120,6 +121,26 @@ SENTENCES = {
         "(fordere|frag|frage) {query} [auf plex] an",
         "{query} (auf plex|für plex) anfragen",
         "(füge|füg) {query} (zu plex|plex) hinzu",
+    ],
+}
+
+# Night mode on/off: the state is in the sentence.
+NIGHT_SENTENCES = {
+    True: [
+        "(turn|switch) [the] night mode on",
+        "(turn|switch) on [the] night mode",
+        "(enable|activate) [the] night mode",
+        "night mode on",
+        "(schalte|schalt|mach) [den] nachtmodus (an|ein)",
+        "nachtmodus (an|ein|einschalten|aktivieren)",
+    ],
+    False: [
+        "(turn|switch) [the] night mode off",
+        "(turn|switch) off [the] night mode",
+        "(disable|deactivate) [the] night mode",
+        "night mode off",
+        "(schalte|schalt|mach) [den] nachtmodus aus",
+        "nachtmodus (aus|ausschalten|deaktivieren)",
     ],
 }
 
@@ -213,6 +234,9 @@ TEXTS = {
         "sleep_timer": "The TV switches off in {minutes} minutes.",
         "sleep_timer_off": "The sleep timer is off.",
         "sleep_timer_unclear": "How long? Say for example in 30 minutes.",
+        "night_on": "Night mode is on.",
+        "night_off": "Night mode is off.",
+        "night_unsupported": "This TV has no night mode yet. Update it first.",
     },
     "de": {
         "search": "Ich suche auf YouTube nach {query}.",
@@ -253,6 +277,9 @@ TEXTS = {
         "sleep_timer": "Der Fernseher schaltet sich in {minutes} Minuten aus.",
         "sleep_timer_off": "Der Sleep-Timer ist aus.",
         "sleep_timer_unclear": "Wie lange? Sag zum Beispiel in 30 Minuten.",
+        "night_on": "Der Nachtmodus ist an.",
+        "night_off": "Der Nachtmodus ist aus.",
+        "night_unsupported": "Dieser Fernseher hat noch keinen Nachtmodus. Aktualisiere ihn zuerst.",
     },
 }
 
@@ -533,6 +560,13 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
         if intent_type == INTENT_CAMERA_CLOSE:
             await client.command("camera_close")
             return _text(language, "camera_closed")
+        if intent_type == INTENT_NIGHT_MODE:
+            if "night_mode" not in entry.runtime_data.state:
+                return _text(language, "night_unsupported")
+            on = slots.get("on")
+            on = on if isinstance(on, bool) else str(on).casefold() in {"on", "true", "an", "ein"}
+            await client.command("night_mode", on=on)
+            return _text(language, "night_on" if on else "night_off")
         if intent_type == INTENT_SLEEP_TIMER:
             return await _sleep_timer(entry, slots.get("duration"), language)
         if intent_type == INTENT_PLAY:
@@ -602,6 +636,9 @@ INTENTS = [
                   "duration, e.g. 'turn the TV off in 30 minutes'. 'duration' like '30 minutes' or "
                   "'1 hour' (at most 4 hours); 'off' cancels the timer.",
                   {vol.Optional("duration"): cv.string, **TV_NAME}),
+    _KackTVIntent(INTENT_NIGHT_MODE, "Switches the night mode of a KackTV TV on or off: quiet scenes "
+                  "louder, loud scenes quieter, voices clearer. 'on' is 'on' or 'off'.",
+                  {vol.Required("on"): cv.string, **TV_NAME}),
     _KackTVIntent(INTENT_MUSIC, "Plays music on a KackTV TV through Music Assistant: an artist, "
                   "album, song, playlist or radio station. Searches Music Assistant for the query.",
                   {vol.Required("query"): cv.string, vol.Optional("media_type"): vol.In(MEDIA_TYPES),
@@ -620,6 +657,7 @@ async def async_setup_assist(hass: HomeAssistant) -> None:
     triggers = [(intent_type, sentences, {}) for intent_type, sentences in SENTENCES.items()]
     # "play … on <app>": the app is in the sentence, not a slot.
     triggers += [(INTENT_PLAY, sentences, {"app": app_id}) for app_id, sentences in PLAY_SENTENCES.items()]
+    triggers += [(INTENT_NIGHT_MODE, sentences, {"on": on}) for on, sentences in NIGHT_SENTENCES.items()]
     for intent_type, sentences, fixed in triggers:
         async def action(run_variables: dict, context: Any = None, _type: str = intent_type,
                          _fixed: dict = fixed) -> ScriptRunResult:
@@ -629,7 +667,7 @@ async def async_setup_assist(hass: HomeAssistant) -> None:
             speech = await _run(hass, _type, slots, trigger.get("device_id"), language)
             return ScriptRunResult(conversation_response=speech, service_response=None, variables={})
 
-        name = f"KackTV {intent_type}" + (f" {fixed['app']}" if fixed else "")
+        name = f"KackTV {intent_type}" + (f" {next(iter(fixed.values()))}" if fixed else "")
         try:
             config = await async_validate_trigger_config(
                 hass, [{"platform": "conversation", "command": sentences}])
