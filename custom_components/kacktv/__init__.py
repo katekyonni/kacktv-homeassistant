@@ -38,6 +38,7 @@ SHOW_CAMERA_SCHEMA = vol.Schema({
     vol.Optional("duration", default=60): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
     vol.Optional("turn_on", default=False): cv.boolean,
     vol.Optional("source", default="auto"): vol.In(SOURCES),
+    vol.Optional("corner", default=False): cv.boolean,
 })
 SHOW_FRIGATE_CLIP_SCHEMA = vol.Schema({
     vol.Required("device_id"): cv.string,
@@ -182,7 +183,7 @@ def _register_services(hass: HomeAssistant) -> None:
         try:
             answer = await entry.runtime_data.client.command(
                 "camera", url=url, title=title or "", seconds=call.data["duration"],
-                turn_on=call.data["turn_on"])
+                turn_on=call.data["turn_on"], corner=call.data["corner"])
         except KackTVError as err:
             raise HomeAssistantError(f"KackTV: {err}") from err
         return {"shown": bool(answer.get("shown")), "reason": answer.get("reason", "")}

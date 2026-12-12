@@ -104,6 +104,10 @@
           "name": "Einschalten",
           "description": "Auch wenn der Fernseher im Standby ist (er schaltet sich ein). Sonst nur, während er an ist."
         },
+        "corner": {
+          "name": "In der Ecke",
+          "description": "Klein unten rechts statt im Vollbild: was läuft, läuft weiter (die Kamera ist stumm), und die Fernbedienung bleibt bei der App."
+        },
         "source": {
           "name": "Quelle",
           "description": "Automatisch: der Stream der Kamera über Home Assistant. Direkt: der eigene Stream der Kamera (z. B. Frigates Restream), mit der geringsten Verzögerung. Frigate-Rahmen: Frigates Live-Bild mit dem, was es erkennt."

@@ -104,6 +104,10 @@
           "name": "Turn on",
           "description": "Also when the TV is in standby (it turns on). Otherwise it is only shown while the TV is on."
         },
+        "corner": {
+          "name": "In the corner",
+          "description": "Small in the bottom right corner instead of full screen: what plays goes on (the camera is muted) and the remote stays with the app."
+        },
         "source": {
           "name": "Source",
           "description": "Auto: Home Assistant's stream of the camera. Direct: the camera's own stream (e.g. Frigate's restream), with the least delay. Frigate boxes: Frigate's live view with what it detects."

@@ -62,6 +62,10 @@ show_camera:
       default: false
       selector:
         boolean:
+    corner:
+      default: false
+      selector:
+        boolean:
     source:
       default: auto
       selector:
