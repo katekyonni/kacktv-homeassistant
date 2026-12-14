@@ -1,12 +1,17 @@
-"""Whether a new KackTV version is out. The TV installs it itself (at night,
-or Settings › System › Updates), so it cannot be installed from here."""
+"""Whether a new KackTV version is out, and installing it: the TV downloads
+it and restarts into it at once, unless something plays (then it installs
+with the TV's nightly restart). The TV also updates itself at night."""
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import KackTVConfigEntry
+from .api import KackTVError
 from .entity import KackTVEntity
 
 RELEASE_URL = "https://github.com/katekyonni/kacktv/commits/main"
@@ -20,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry,
 class KackTVUpdate(KackTVEntity, UpdateEntity):
     _attr_translation_key = "update"
     _attr_device_class = UpdateDeviceClass.FIRMWARE
-    _attr_supported_features = UpdateEntityFeature.PROGRESS
+    _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
     _attr_title = "KackTV"
     _attr_release_url = RELEASE_URL
 
@@ -58,8 +63,17 @@ class KackTVUpdate(KackTVEntity, UpdateEntity):
         if not self._update or self._update.get("latest") == self._update.get("installed"):
             return None
         if self._update.get("restart"):
-            return "Downloaded: installs when the TV restarts (at night, when nothing plays)."
-        return "The TV installs it at night, or now in Settings › System › Updates."
+            return ("Downloaded: installs when the TV restarts. Install restarts it now "
+                    "if nothing plays; otherwise the TV restarts into it at night.")
+        return ("Install downloads it and restarts the TV if nothing plays. "
+                "With automatic updates on, the TV also installs it at night.")
+
+    async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
+        """Starts the update on the TV; its progress comes with the TV's state."""
+        try:
+            await self.data.client.command("update")
+        except KackTVError as err:
+            raise HomeAssistantError(f"KackTV: {err}") from err
 
     def version_is_newer(self, latest_version: str, installed_version: str) -> bool:
         # Versions are build date and commit: the TV only reports a newer one.
