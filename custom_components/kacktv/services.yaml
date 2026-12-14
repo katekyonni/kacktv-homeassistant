@@ -34,7 +34,21 @@ send_notification:
     actions:
       example: '[{"action": "OPEN_DOOR", "title": "Open the door"}, {"action": "IGNORE", "title": "Ignore"}]'
       selector:
+        # A form per button instead of YAML (at most 3, checked by the action).
         object:
+          multiple: true
+          label_field: title
+          description_field: action
+          translation_key: notification_button
+          fields:
+            title:
+              required: true
+              selector:
+                text:
+            action:
+              required: true
+              selector:
+                text:
     tag:
       example: "front-door"
       selector:

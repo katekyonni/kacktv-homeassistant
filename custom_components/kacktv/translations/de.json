@@ -81,7 +81,7 @@
         },
         "actions": {
           "name": "Schaltflächen",
-          "description": "Bis zu 3 Schaltflächen, jede mit action und title. Die Benachrichtigung bekommt dann die Fernbedienung, bis eine gewählt ist; das Ereignis kacktv_notification_action sagt welche (ihre action, oder keine, wenn sie geschlossen wurde)."
+          "description": "Bis zu 3 Schaltflächen. Die Benachrichtigung bekommt dann die Fernbedienung, bis eine gewählt ist; das Ereignis kacktv_notification_action sagt welche (ihre Aktion, oder keine, wenn sie mit Zurück oder nach der Dauer, standardmäßig 30 s, geschlossen wurde)."
         },
         "tag": {
           "name": "Kennung",
@@ -184,6 +184,18 @@
         "auto": "Automatisch (Home Assistant)",
         "direct": "Direkt (geringste Verzögerung)",
         "frigate_boxes": "Frigate mit Rahmen"
+      }
+    },
+    "notification_button": {
+      "fields": {
+        "title": {
+          "name": "Beschriftung",
+          "description": "Was auf der Schaltfläche am Fernseher steht."
+        },
+        "action": {
+          "name": "Aktion",
+          "description": "Ein Name für diese Schaltfläche, den das Ereignis kacktv_notification_action zurückschickt, wenn sie gewählt wird, z. B. PLUG_OFF."
+        }
       }
     }
   }

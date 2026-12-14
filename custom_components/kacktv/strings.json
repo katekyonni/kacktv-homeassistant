@@ -81,7 +81,7 @@
         },
         "actions": {
           "name": "Buttons",
-          "description": "Up to 3 buttons, each with an action and a title. The notification then takes the remote until one is chosen; the event kacktv_notification_action tells which (its action, or none when closed)."
+          "description": "Up to 3 buttons. The notification then takes the remote until one is chosen; the event kacktv_notification_action tells which (its action, or none when closed with Back or after the duration, 30 s by default)."
         },
         "tag": {
           "name": "Tag",
@@ -184,6 +184,18 @@
         "auto": "Auto (Home Assistant)",
         "direct": "Direct (lowest delay)",
         "frigate_boxes": "Frigate with boxes"
+      }
+    },
+    "notification_button": {
+      "fields": {
+        "title": {
+          "name": "Button text",
+          "description": "What the button says on the TV."
+        },
+        "action": {
+          "name": "Action",
+          "description": "A name for this button, sent back with the event kacktv_notification_action when it is chosen, e.g. PLUG_OFF."
+        }
       }
     }
   }
