@@ -28,7 +28,7 @@ from .camera_stream import SOURCES, FrigateBoxesView, async_frigate_clip, async_
 from .const import CONF_TOKEN, CONF_WAKE_ON_LAN, DOMAIN
 from .voice_key import async_track_voice_key
 
-PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.REMOTE]
+PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.REMOTE, Platform.UPDATE]
 
 SHOW_CAMERA_SCHEMA = vol.Schema({
     vol.Required("device_id"): cv.string,

@@ -43,6 +43,11 @@
       "notifications": {
         "name": "Notifications"
       }
+    },
+    "update": {
+      "update": {
+        "name": "KackTV"
+      }
     }
   },
   "services": {
