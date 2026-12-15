@@ -16,7 +16,8 @@ camera's last event: "show the last person at the front door", "wer war an
 der Haustür".
 
 The TV is the one whose voice assistant heard the command, the one named in
-the request, or the only one set up.
+the request, or the only one set up. Said to a TV's own voice assistant,
+"open YouTube" / "öffne YouTube" is enough (SHORT_OPEN_APPS).
 """
 from __future__ import annotations
 
@@ -189,6 +190,41 @@ PLAY_SENTENCES["browser"] = [
     "(suche|such) [nach] {query} (im|in dem|auf dem) (internet|web|browser|netz)",
     "(suche|such) (im|in dem) (internet|web|browser|netz) nach {query}",
 ]
+# "Open <app>" without naming the TV, only for the TV's own voice
+# assistant: one trigger per app (the TV's app id: spoken names, name in
+# the answer), so "open the garage door" stays with Home Assistant.
+SHORT_OPEN_APPS = {
+    "plezy": ("plezy", "Plezy"),
+    "plex-htpc": ("plex", "Plex"),
+    "requests": ("(seerr|requests|anfragen)", "Seerr"),
+    "youtube": ("youtube", "YouTube"),
+    "livetv": ("(live tv|live-tv|livetv|fernsehen)", "Live TV"),
+    "mediatheken": ("(mediatheken|mediathek)", "Mediatheken"),
+    "spotify-tv": ("spotify", "Spotify"),
+    "twitch-tv": ("twitch", "Twitch"),
+    "netflix": ("netflix", "Netflix"),
+    "disney-plus": ("(disney plus|disney+|disney)", "Disney+"),
+    "prime-video": ("(prime video|amazon prime video|amazon prime|prime|amazon)", "Prime Video"),
+    "rtl-plus": ("(rtl plus|rtl+)", "RTL+"),
+    "music-assistant": ("music assistant", "Music Assistant"),
+    "steam-link": ("(steam link|steam)", "Steam Link"),
+    "punktfunk": ("punktfunk", "Punktfunk"),
+    "moonlight": ("moonlight", "Moonlight"),
+    "geforce-now": ("(geforce now|geforce)", "GeForce NOW"),
+    "retrodeck": ("retrodeck", "RetroDECK"),
+    "browser": ("[den|the] browser", "Browser"),
+    "media": ("media", "Media"),
+}
+
+
+def _short_open_sentences(spoken: str) -> list[str]:
+    return [
+        f"(open|start|launch) {spoken} [app]",
+        f"(öffne|öffnet|starte|startet|mach|mache) {spoken} [app] [auf|an]",
+        f"{spoken} (öffnen|starten)",
+    ]
+
+
 # Names an LLM may give for the apps.
 APP_ALIASES = {
     "plex": "plex-htpc", "plex htpc": "plex-htpc", "plezy": "plezy", "youtube": "youtube",
@@ -205,6 +241,7 @@ TEXTS = {
         "open": "Opening {app}.",
         "music": "Playing {query}.",
         "no_tv": "Which TV? Say its name.",
+        "say_tv": "Say: open {app} on the TV.",
         "no_app": "There is no app called {app} on the TV.",
         "no_music_player": "Music Assistant does not know this TV as a player.",
         "failed": "The TV did not answer.",
@@ -248,6 +285,7 @@ TEXTS = {
         "open": "Ich öffne {app}.",
         "music": "Ich spiele {query}.",
         "no_tv": "Welcher Fernseher? Sag seinen Namen.",
+        "say_tv": "Sag: Öffne {app} auf dem Fernseher.",
         "no_app": "Auf dem Fernseher gibt es keine App namens {app}.",
         "no_music_player": "Music Assistant kennt diesen Fernseher nicht als Player.",
         "failed": "Der Fernseher antwortet nicht.",
@@ -314,15 +352,21 @@ def _find_tv(hass: HomeAssistant, name: str | None, device_id: str | None) -> Co
         for entry in entries:
             if _simple(entry.title) == _simple(name):
                 return entry
-    if device_id and (device := dr.async_get(hass).async_get(device_id)):
-        # The TV's voice assistant is an ESPHome device with the TV's name.
-        names = {_simple(device.name or ""), _simple(device.name_by_user or "")}
-        for entry in entries:
-            if _simple(entry.title) in names:
-                return entry
+    if entry := _heard_by_tv(hass, device_id):
+        return entry
     if len(entries) == 1:
         return entries[0]
     raise AssistError("no_tv")
+
+
+def _heard_by_tv(hass: HomeAssistant, device_id: str | None) -> ConfigEntry | None:
+    """The TV whose own voice assistant heard the command."""
+    if not device_id or not (device := dr.async_get(hass).async_get(device_id)):
+        return None
+    # The TV's voice assistant is an ESPHome device with the TV's name.
+    names = {_simple(device.name or ""), _simple(device.name_by_user or "")}
+    return next((entry for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+                 if _simple(entry.title) in names), None)
 
 
 def _find_app(entry: ConfigEntry, wanted: str) -> dict:
@@ -547,6 +591,15 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
     try:
+        if slots.get("short"):  # "open YouTube": only said to the TV itself
+            if not (entry := _heard_by_tv(hass, device_id)):
+                raise AssistError("say_tv", app=slots["label"])
+            try:
+                app = _app_by_id(entry, slots["app"])
+            except AssistError:
+                raise AssistError("no_app", app=slots["label"]) from None
+            await entry.runtime_data.client.command("launch", app=app["id"])
+            return _text(language, "open", app=app["name"])
         entry = _find_tv(hass, slots.get("name"), device_id)
         client = entry.runtime_data.client
         if intent_type == INTENT_SEARCH:
@@ -664,6 +717,8 @@ async def async_setup_assist(hass: HomeAssistant) -> None:
     # "play … on <app>": the app is in the sentence, not a slot.
     triggers += [(INTENT_PLAY, sentences, {"app": app_id}) for app_id, sentences in PLAY_SENTENCES.items()]
     triggers += [(INTENT_VOICE_BOOST, sentences, {"on": on}) for on, sentences in BOOST_SENTENCES.items()]
+    triggers += [(INTENT_OPEN, _short_open_sentences(spoken), {"app": app_id, "short": True, "label": label})
+                 for app_id, (spoken, label) in SHORT_OPEN_APPS.items()]
     for intent_type, sentences, fixed in triggers:
         async def action(run_variables: dict, context: Any = None, _type: str = intent_type,
                          _fixed: dict = fixed) -> ScriptRunResult:
