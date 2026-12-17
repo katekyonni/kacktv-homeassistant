@@ -1,7 +1,7 @@
 ---
 # A GitHub release for every version tag, so HACS shows the version (not a
 # commit) and its "release notes" link leads to what changed. The notes
-# list the commits since the previous tag.
+# list the commits since the previous tag, without the version bump itself.
 name: Release
 
 on:
@@ -35,7 +35,7 @@ jobs:
           {
             echo "## Changes"
             echo
-            git log --no-merges --format='- %s' "$range"
+            git log --no-merges --format='- %s' "$range" | grep -v '^- chore(release):' || true
             echo
             if [ -n "$previous" ]; then
               echo "**All changes:** https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${TAG}"
