@@ -14,11 +14,19 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class KackTVError(Exception):
-    """Request failed."""
+    """Request failed. status: the TV's HTTP status when it answered with an
+    error (400: it cannot do that now), None when it did not answer."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class KackTVAuthError(KackTVError):
     """The token is missing or no longer valid."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 401)
 
 
 def magic_packet(mac: str) -> bytes:
@@ -41,6 +49,27 @@ def send_magic_packet(mac: str, broadcast: str | None = None) -> None:
                     sock.sendto(packet, (address, port))
                 except OSError as err:
                     _LOGGER.debug("Wake on LAN to %s:%s: %s", address, port, err)
+
+
+def _dispatch(data: str, on_state: Callable[[dict], None], on_event: Callable[[dict], None] | None) -> None:
+    """Hands one message of /api/events on. A message that is not a JSON
+    object, or that a callback fails on, is logged and skipped: the next
+    state replaces it anyway."""
+    try:
+        message = json.loads(data)
+        if not isinstance(message, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as err:
+        _LOGGER.warning("KackTV events: skipping a malformed message (%s): %.200s", err, data)
+        return
+    try:
+        if "event" in message:
+            if on_event:
+                on_event(message)
+        else:
+            on_state(message)
+    except Exception:
+        _LOGGER.exception("KackTV events: cannot handle %.200s", data)
 
 
 class KackTVClient:
@@ -69,7 +98,7 @@ class KackTVClient:
                 if response.status == 401:
                     raise KackTVAuthError(await response.text())
                 if response.status >= 400:
-                    raise KackTVError(f"{response.status}: {await response.text()}")
+                    raise KackTVError(f"{response.status}: {await response.text()}", response.status)
                 if response.content_type == "application/json":
                     return await response.json()
                 return await response.read()
@@ -106,7 +135,7 @@ class KackTVClient:
             async with self._session.get(self.base + "/art", headers=self._headers(),
                                          timeout=aiohttp.ClientTimeout(total=10)) as response:
                 if response.status >= 400:
-                    raise KackTVError(f"{response.status}")
+                    raise KackTVError(f"{response.status}", response.status)
                 return await response.read(), response.content_type
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise KackTVError(str(err)) from err
@@ -126,12 +155,7 @@ class KackTVClient:
                     on_connection(True)
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
-                            message = json.loads(msg.data)
-                            if "event" in message:
-                                if on_event:
-                                    on_event(message)
-                            else:
-                                on_state(message)
+                            _dispatch(msg.data, on_state, on_event)
                         elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                             break
             except aiohttp.WSServerHandshakeError as err:
@@ -141,6 +165,8 @@ class KackTVClient:
                 _LOGGER.debug("KackTV events: %s", err)
             except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError) as err:
                 _LOGGER.debug("KackTV events: %s", err)
+            except Exception:  # a bug must not end the listening: reconnect
+                _LOGGER.exception("KackTV events failed, reconnecting")
             on_connection(False)
             try:
                 await asyncio.wait_for(self._retry.wait(), delay)

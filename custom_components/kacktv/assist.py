@@ -28,6 +28,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -37,8 +38,14 @@ from homeassistant.helpers import (
 from homeassistant.helpers.script import ScriptRunResult
 from homeassistant.helpers.trigger import async_initialize_triggers, async_validate_trigger_config
 
-from .api import KackTVError
-from .camera_stream import CameraStreamError, async_frigate_clip, async_stream_url
+from .api import KackTVAuthError, KackTVError
+from .camera_stream import (
+    CameraStreamError,
+    NoFrigateEventError,
+    NotFrigateCameraError,
+    async_frigate_clip,
+    async_stream_url,
+)
 from .const import DOMAIN
 
 try:  # Home Assistant 2026.x validates intent slots with probatio
@@ -245,6 +252,10 @@ TEXTS = {
         "no_app": "There is no app called {app} on the TV.",
         "no_music_player": "Music Assistant does not know this TV as a player.",
         "failed": "The TV did not answer.",
+        "rejected": "The TV cannot do that right now.",
+        "auth": "The TV no longer accepts Home Assistant. Add it again in Home Assistant.",
+        "music_failed": "Music Assistant could not play {query}.",
+        "error": "Something went wrong. Home Assistant's log has the details.",
         "plex_open": "{title} is on Plex. Opening it in Plezy.",
         "plex_not_opened": "{title} is on Plex, but Plezy did not open.",
         "plex_requested": "{title} is not on Plex yet, it was requested already.",
@@ -254,7 +265,7 @@ TEXTS = {
         "request_available": "{title} is on Plex already.",
         "request_already": "{title} was requested already.",
         "not_found": "I could not find {query}.",
-        "no_seerr": "Requests are not set up on the TV.",
+        "no_seerr": "Requests do not work on the TV right now. Check Settings, Apps, Seerr on the TV.",
         "play_plex": "Playing {title} in Plex.",
         "play_plezy": "Looking for {title} in Plezy.",
         "play_not_on_plex": "{query} is not on Plex.",
@@ -289,6 +300,10 @@ TEXTS = {
         "no_app": "Auf dem Fernseher gibt es keine App namens {app}.",
         "no_music_player": "Music Assistant kennt diesen Fernseher nicht als Player.",
         "failed": "Der Fernseher antwortet nicht.",
+        "rejected": "Das kann der Fernseher gerade nicht.",
+        "auth": "Der Fernseher nimmt Home Assistant nicht mehr an. Füge ihn in Home Assistant neu hinzu.",
+        "music_failed": "Music Assistant konnte {query} nicht abspielen.",
+        "error": "Etwas ist schiefgegangen. Details stehen im Log von Home Assistant.",
         "plex_open": "{title} ist auf Plex. Ich öffne es in Plezy.",
         "plex_not_opened": "{title} ist auf Plex, aber Plezy ging nicht auf.",
         "plex_requested": "{title} ist noch nicht auf Plex, wurde aber schon angefragt.",
@@ -298,7 +313,7 @@ TEXTS = {
         "request_available": "{title} ist schon auf Plex.",
         "request_already": "{title} wurde schon angefragt.",
         "not_found": "Ich habe {query} nicht gefunden.",
-        "no_seerr": "Anfragen sind auf dem Fernseher nicht eingerichtet.",
+        "no_seerr": "Anfragen gehen auf dem Fernseher gerade nicht. Prüfe Einstellungen, Apps, Seerr auf dem Fernseher.",
         "play_plex": "Ich spiele {title} in Plex ab.",
         "play_plezy": "Ich suche {title} in Plezy.",
         "play_not_on_plex": "{query} ist nicht auf Plex.",
@@ -403,7 +418,9 @@ async def _plex(client, intent_type: str, query: str, language: str | None) -> s
     try:
         answer = await client.command(command, query=query, language=short)
     except KackTVError as err:
-        if "not set up" in str(err) or "not signed in" in str(err):
+        # The TV refuses (400) when Seerr is not set up, not signed in or
+        # does not answer; it gives no code to tell these apart.
+        if err.status == 400:
             raise AssistError("no_seerr") from err
         raise
     if not answer.get("found"):
@@ -446,8 +463,7 @@ async def _play(hass: HomeAssistant, entry: ConfigEntry, app: dict, query: str, 
         except AssistError:
             pass
         else:
-            await hass.services.async_call("music_assistant", "play_media",
-                                           {"entity_id": player, "media_id": query}, blocking=True)
+            await _play_music(hass, {"entity_id": player, "media_id": query})
             return _text(language, "music", query=query)
     answer = await entry.runtime_data.client.command("play_in_app", app=app["id"], query=query)
     result, title = answer.get("result"), answer.get("title") or query
@@ -522,11 +538,11 @@ async def _frigate_clip(hass: HomeAssistant, entry: ConfigEntry, spoken_camera: 
     label = FRIGATE_LABELS.get(word, FRIGATE_LABELS.get(word.rstrip("s"), word or None))
     try:
         url, title = await async_frigate_clip(hass, state.entity_id, label)
+    except NotFrigateCameraError as err:
+        raise AssistError("not_frigate", camera=state.name) from err
+    except NoFrigateEventError as err:
+        raise AssistError("no_clip", camera=state.name, label=spoken_label or label or "event") from err
     except CameraStreamError as err:
-        if "not a Frigate camera" in str(err):
-            raise AssistError("not_frigate", camera=state.name) from err
-        if "No " in str(err):
-            raise AssistError("no_clip", camera=state.name, label=spoken_label or label or "event") from err
         raise AssistError("camera_failed", camera=state.name, error=str(err)) from err
     answer = await entry.runtime_data.client.command("camera", url=url, title=title, seconds=0,
                                                      turn_on=True, live=False)
@@ -587,6 +603,15 @@ async def _sleep_timer(entry: ConfigEntry, spoken: str | None, language: str | N
     return _text(language, "sleep_timer", minutes=minutes) if minutes else _text(language, "sleep_timer_off")
 
 
+async def _play_music(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    """Plays it through Music Assistant (on the TV's player)."""
+    try:
+        await hass.services.async_call("music_assistant", "play_media", data, blocking=True)
+    except HomeAssistantError as err:
+        _LOGGER.warning("KackTV voice command: Music Assistant failed: %s", err)
+        raise AssistError("music_failed", query=data["media_id"]) from err
+
+
 async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
                device_id: str | None, language: str | None) -> str:
     """Does what was asked; returns the answer to speak."""
@@ -633,13 +658,20 @@ async def _run(hass: HomeAssistant, intent_type: str, slots: dict[str, Any],
         data: dict[str, Any] = {"entity_id": player, "media_id": slots["query"]}
         if slots.get("media_type") in MEDIA_TYPES:
             data["media_type"] = slots["media_type"]
-        await hass.services.async_call("music_assistant", "play_media", data, blocking=True)
+        await _play_music(hass, data)
         return _text(language, "music", query=slots["query"])
     except AssistError as err:
         return _text(language, err.key, **err.values)
+    except KackTVAuthError as err:
+        _LOGGER.warning("KackTV voice command failed: %s", err)
+        return _text(language, "auth")
     except KackTVError as err:
         _LOGGER.warning("KackTV voice command failed: %s", err)
-        return _text(language, "failed")
+        # status None: no answer at all; else the TV refused the command.
+        return _text(language, "failed" if err.status is None else "rejected")
+    except Exception:  # every request gets a spoken answer
+        _LOGGER.exception("KackTV voice command %s failed", intent_type)
+        return _text(language, "error")
 
 
 class _KackTVIntent(intent.IntentHandler):

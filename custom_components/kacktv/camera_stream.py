@@ -45,6 +45,14 @@ class CameraStreamError(HomeAssistantError):
     """No address of the camera that the TV could play."""
 
 
+class NotFrigateCameraError(CameraStreamError):
+    """The camera does not belong to the Frigate integration."""
+
+
+class NoFrigateEventError(CameraStreamError):
+    """Frigate has recorded no (such) event at the camera."""
+
+
 def _base_url(hass: HomeAssistant) -> str:
     try:
         return get_url(hass, prefer_external=False, allow_cloud=False)
@@ -71,7 +79,7 @@ def frigate_camera(hass: HomeAssistant, entity_id: str) -> tuple[str, str, str]:
     entry = er.async_get(hass).async_get(entity_id)
     camera = state.attributes.get("camera_name")
     if not entry or entry.platform != FRIGATE or not camera or not entry.config_entry_id:
-        raise CameraStreamError(f"{state.name} is not a Frigate camera")
+        raise NotFrigateCameraError(f"{state.name} is not a Frigate camera")
     if entry.config_entry_id not in hass.data.get(FRIGATE, {}):
         raise CameraStreamError("Frigate is not loaded")
     return entry.config_entry_id, camera, str(state.attributes.get("client_id") or FRIGATE)
@@ -119,7 +127,7 @@ async def async_frigate_clip(hass: HomeAssistant, entity_id: str, label: str | N
         except Exception as err:  # Frigate cannot be reached, …
             raise CameraStreamError(f"Frigate: {err}") from err
         if not events:
-            raise CameraStreamError(f"No {label or 'event'} recorded at {name}")
+            raise NoFrigateEventError(f"No {label or 'event'} recorded at {name}")
         event = events[0]
     title = name
     if event.get("label"):

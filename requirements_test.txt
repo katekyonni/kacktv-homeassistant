@@ -1,0 +1,9 @@
+# Home Assistant and its test helpers (pinned: each release pins one
+# Home Assistant version). Needs the Python version Home Assistant needs.
+pytest-homeassistant-custom-component==0.13.375
+# Requirements of the Home Assistant components the integration uses
+# (camera, conversation), as that Home Assistant version pins them.
+PyTurboJPEG==1.8.3
+gazetteer-matcher==1.1.0
+hassil==3.12.1
+home-assistant-intents==2026.10.6

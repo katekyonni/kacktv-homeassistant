@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -68,6 +69,9 @@ SEND_NOTIFICATION_SCHEMA = vol.Schema({
     vol.Optional("tag"): cv.string,
 })
 EVENT_NOTIFICATION_ACTION = "kacktv_notification_action"
+LISTEN_RESTART = 30  # seconds before following a TV again after the listening died
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -153,10 +157,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: KackTVConfigEntry) -> bo
             "notification": event.get("notification"), "action": event.get("action")})
 
     async def listen() -> None:
-        try:
-            await client.listen(data.update, data.connection, on_event)
-        except KackTVAuthError:
-            entry.async_start_reauth(hass)
+        """Follows the TV until unloaded. Should the listening end anyway,
+        its entities become unavailable (not stale) and it starts again."""
+        while True:
+            try:
+                await client.listen(data.update, data.connection, on_event)
+            except KackTVAuthError:
+                data.connection(False)
+                entry.async_start_reauth(hass)
+                return
+            except Exception:
+                _LOGGER.exception("KackTV events of %s stopped, restarting", entry.title)
+            data.connection(False)
+            await asyncio.sleep(LISTEN_RESTART)
 
     data.task = entry.async_create_background_task(hass, listen(), f"{DOMAIN} events")
     # The TV's voice assistant (ESPHome): enter its encryption key for the user.

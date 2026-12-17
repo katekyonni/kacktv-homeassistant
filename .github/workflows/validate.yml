@@ -1,6 +1,7 @@
 ---
 # Checks the integration with Home Assistant's hassfest and the HACS
-# validation on every push and once a week (both change over time).
+# validation, and runs the tests, on every push and once a week (Home
+# Assistant changes over time).
 name: Validate
 on:
   push:
@@ -10,6 +11,19 @@ on:
   workflow_dispatch:
 
 jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          # The version pytest-homeassistant-custom-component (requirements_test.txt) needs.
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - run: pip install -r requirements_test.txt
+      - run: pytest
+
   hassfest:
     runs-on: ubuntu-24.04
     steps:

@@ -81,7 +81,7 @@ class KackTVConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 await self._client().pair_start("Home Assistant")
             except KackTVError as err:
-                if "409" in str(err):
+                if err.status == 409:
                     errors["base"] = "pairing_busy"
                 else:
                     return self.async_abort(reason="cannot_connect")
@@ -89,7 +89,7 @@ class KackTVConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 result = await self._client().pair_finish(user_input["code"])
             except KackTVError as err:
-                errors["base"] = "invalid_code" if "403" in str(err) else "cannot_connect"
+                errors["base"] = "invalid_code" if err.status == 403 else "cannot_connect"
             else:
                 data = {CONF_HOST: self._host, CONF_PORT: self._port, CONF_TOKEN: result["token"]}
                 if self.source == "reauth":
